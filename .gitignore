@@ -1,0 +1,24 @@
+# Favur runtime directory - contains session state, logs, and telemetry
+.favur/
+
+# C# / .NET
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build and publish outputs
+dist/
+reports/
