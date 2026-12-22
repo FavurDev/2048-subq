@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace The2048.Core;
 
 /// <summary>
@@ -244,17 +246,169 @@ public sealed class NoTwist : ITwist
 }
 
 /// <summary>
+/// Streak Fever twist: consecutive legal moves that each contain at least one merge build a
+/// capped streak that multiplies the merge score contribution of the next merging move, from
+/// x1 up to x4. A legal move with no merge, an undo, a reset or a new game clears the streak.
+/// </summary>
+/// <remarks>
+/// The twist never mutates the board, never alters the spawn value and never draws from the
+/// game's random source, so the board and the 90/10 spawn distribution are identical to
+/// <see cref="NoTwist"/>. The first merging move of a streak is unscaled (x1).
+/// </remarks>
+public sealed class StreakFeverTwist : ITwist
+{
+    /// <summary>
+    /// The stable twist identifier, <c>"streak-fever"</c>.
+    /// </summary>
+    public const string TwistId = "streak-fever";
+
+    /// <summary>
+    /// The short display name, <c>"Streak Fever"</c>.
+    /// </summary>
+    public const string TwistDisplayName = "Streak Fever";
+
+    /// <summary>
+    /// The human-readable description of the mechanic.
+    /// </summary>
+    public const string TwistDescription =
+        "Consecutive merging moves build a Fever: each consecutive merge multiplies that move's score contribution, from x1 up to x4. A move with no merge, an undo, a reset or a new game clears the streak.";
+
+    /// <summary>
+    /// The maximum bonus level (and maximum streak), <c>3</c>, which caps the multiplier at x4.
+    /// </summary>
+    public const int MaxBonusLevel = 3;
+
+    /// <summary>
+    /// Number of consecutive merging moves completed, clamped to <c>0..MaxBonusLevel</c>.
+    /// This is the only mutable state of the twist.
+    /// </summary>
+    private int _streak;
+
+    /// <summary>
+    /// Gets the multiplier to apply to the next move's score delta: <c>1 + min(streak, 3)</c>.
+    /// </summary>
+    private int CurrentMultiplier => 1 + Math.Min(_streak, MaxBonusLevel);
+
+    /// <summary>
+    /// Gets the stable twist id, <see cref="TwistId"/>.
+    /// </summary>
+    public string Id => TwistId;
+
+    /// <summary>
+    /// Gets the display name, <see cref="TwistDisplayName"/>.
+    /// </summary>
+    public string DisplayName => TwistDisplayName;
+
+    /// <summary>
+    /// Gets the description of the mechanic, <see cref="TwistDescription"/>.
+    /// </summary>
+    public string Description => TwistDescription;
+
+    /// <summary>
+    /// Resets the streak to zero for a new game.
+    /// </summary>
+    /// <param name="context">The clean game context for the new game; ignored.</param>
+    public void OnGameStart(TwistContext context)
+    {
+        _streak = 0;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="proposedValue"/> unchanged; Streak Fever introduces no special
+    /// tile value and draws no randomness.
+    /// </summary>
+    /// <param name="context">The context for the spawn; ignored.</param>
+    /// <param name="proposedValue">The rolled spawn value (2 or 4).</param>
+    /// <returns><paramref name="proposedValue"/>.</returns>
+    public int ModifySpawnValue(TwistContext context, int proposedValue)
+    {
+        return proposedValue;
+    }
+
+    /// <summary>
+    /// Multiplies the slide's score delta by the current Fever multiplier
+    /// (<c>1 + min(streak, 3)</c>). Does not change the streak.
+    /// </summary>
+    /// <param name="context">The context for the move; ignored.</param>
+    /// <param name="proposedDelta">The slide's score delta.</param>
+    /// <returns><paramref name="proposedDelta"/> multiplied by <see cref="CurrentMultiplier"/>.</returns>
+    public int ModifyScoreDelta(TwistContext context, int proposedDelta)
+    {
+        return proposedDelta * CurrentMultiplier;
+    }
+
+    /// <summary>
+    /// Advances the streak by one (capped at <see cref="MaxBonusLevel"/>) when the move contained
+    /// at least one merge; otherwise clears the streak to zero.
+    /// </summary>
+    /// <param name="context">
+    /// The post-spawn context. Its <see cref="TwistContext.LastMove"/> supplies the merge list;
+    /// a null <see cref="TwistContext.LastMove"/> is treated as a non-merging move.
+    /// </param>
+    public void OnAfterMove(TwistContext context)
+    {
+        if (context.LastMove is not null && context.LastMove.Merges.Count > 0)
+        {
+            _streak = Math.Min(_streak + 1, MaxBonusLevel);
+        }
+        else
+        {
+            _streak = 0;
+        }
+    }
+
+    /// <summary>
+    /// Clears the streak to zero after an undo, because the history snapshot does not carry the
+    /// streak and clearing it prevents undo from farming a multiplier.
+    /// </summary>
+    /// <param name="context">The restored context; ignored.</param>
+    public void OnUndo(TwistContext context)
+    {
+        _streak = 0;
+    }
+
+    /// <summary>
+    /// Clears the streak to zero.
+    /// </summary>
+    public void Reset()
+    {
+        _streak = 0;
+    }
+
+    /// <summary>
+    /// Returns the HUD snapshot for the current streak, with status text
+    /// <c>"Streak {streak}/3, score x{multiplier}"</c>, <c>Progress</c> = streak and
+    /// <c>Goal</c> = <see cref="MaxBonusLevel"/>.
+    /// </summary>
+    /// <returns>A new <see cref="TwistHudState"/> describing the current Fever state.</returns>
+    public TwistHudState GetHudState()
+    {
+        int multiplier = CurrentMultiplier;
+        string statusText = "Streak "
+            + _streak.ToString(CultureInfo.InvariantCulture)
+            + "/"
+            + MaxBonusLevel.ToString(CultureInfo.InvariantCulture)
+            + ", score x"
+            + multiplier.ToString(CultureInfo.InvariantCulture);
+        return new TwistHudState(TwistId, TwistDisplayName, statusText, _streak, MaxBonusLevel);
+    }
+}
+
+/// <summary>
 /// Selects the default twist implementation.
 /// </summary>
 public static class TwistFactory
 {
     /// <summary>
-    /// Creates the default twist. Currently returns <see cref="NoTwist"/>; a later task replaces
-    /// the returned implementation without changing this signature.
+    /// Creates the default twist: the committed <see cref="StreakFeverTwist"/>.
     /// </summary>
+    /// <remarks>
+    /// Each call returns a fresh instance so twist state (the Fever streak) is never shared
+    /// between <see cref="GameState"/> instances.
+    /// </remarks>
     /// <returns>A fresh non-null <see cref="ITwist"/> instance.</returns>
     public static ITwist CreateDefault()
     {
-        return new NoTwist();
+        return new StreakFeverTwist();
     }
 }
