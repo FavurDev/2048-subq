@@ -1,16 +1,25 @@
-//Process entry point for The2048. Owns the process-level error contract:
-// normal exit 0, GUI initialization failure 1, unexpected fatal error 2.
+// Process entry point for The2048. Owns the composition root and the process-level
+// error contract: normal exit 0, GUI initialization failure 1, unexpected fatal error 2.
 // Stack traces are written to stderr only when THE2048_DEBUG equals "1".
+
+using System.Globalization;
+using The2048.Core;
 
 namespace The2048.App;
 
 /// <summary>
-/// Application entry point and process-level error reporter for The2048.
+/// Application entry point and composition root for The2048.
 /// </summary>
 internal static class Program
 {
+    private const string DebugEnvironmentVariable = "THE2048_DEBUG";
+    private const string DebugFlagValue = "1";
+    private const string SeedEnvironmentVariable = "THE2048_SEED";
+    private const string GuiErrorPrefix = "[error] Failed to initialize the GUI: ";
+    private const string FatalErrorPrefix = "[error] Unexpected fatal error: ";
+
     /// <summary>
-    /// Runs the WinForms application and returns the process exit code.
+    /// Composes the application graph and runs the WinForms message loop.
     /// </summary>
     /// <returns>
     /// <c>0</c> when the window closes normally, <c>1</c> when GUI initialization fails,
@@ -24,23 +33,33 @@ internal static class Program
         try
         {
             debugEnabled = ReadDebugFlag();
+            IRandomSource randomSource = CreateRandomSource();
+
+            var state = new GameState(
+                highScorePath: null,
+                random: randomSource,
+                twist: null,
+                startNewGame: true);
+            var renderer = new Renderer();
+            var animation = new AnimationState();
+            var inputHandler = new InputHandler();
 
             try
             {
                 ApplicationConfiguration.Initialize();
-                var window = new GameWindow();
+                var window = new GameWindow(state, renderer, animation, inputHandler);
                 Application.Run(window);
                 return 0;
             }
             catch (Exception guiError)
             {
-                ReportError("[error] Failed to initialize the GUI: ", guiError, debugEnabled);
+                ReportError(GuiErrorPrefix, guiError, debugEnabled);
                 return 1;
             }
         }
         catch (Exception fatalError)
         {
-            ReportError("[error] Unexpected fatal error: ", fatalError, debugEnabled);
+            ReportError(FatalErrorPrefix, fatalError, debugEnabled);
             return 2;
         }
     }
@@ -54,7 +73,31 @@ internal static class Program
     /// </returns>
     private static bool ReadDebugFlag()
     {
-        return Environment.GetEnvironmentVariable("THE2048_DEBUG") == "1";
+        return string.Equals(
+            Environment.GetEnvironmentVariable(DebugEnvironmentVariable),
+            DebugFlagValue,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Builds the injectable random source: deterministic when <c>THE2048_SEED</c> parses as an
+    /// <see cref="int"/>, otherwise the time-seeded default.
+    /// </summary>
+    /// <returns>A <see cref="SystemRandomSource"/> seeded from <c>THE2048_SEED</c> when valid, else time-seeded.</returns>
+    private static IRandomSource CreateRandomSource()
+    {
+        // IMPLEMENTATION DECISION: int.TryParse with InvariantCulture and NumberStyles.Integer so
+        // an unset, empty, whitespace-only, non-numeric or overflowing seed silently falls back to
+        // the time-seeded source without throwing or writing to stderr. Alternatives: int.Parse
+        // (rejected - throws on bad input); CurrentCulture (rejected - non-culture-independent).
+        string? seedText = Environment.GetEnvironmentVariable(SeedEnvironmentVariable);
+        if (seedText is not null
+            && int.TryParse(seedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int seed))
+        {
+            return new SystemRandomSource(seed);
+        }
+
+        return new SystemRandomSource();
     }
 
     /// <summary>
