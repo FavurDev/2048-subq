@@ -1,5 +1,6 @@
 using Xunit;
 using The2048.Core;
+using The2048.Core.Tests.TestHelpers;
 
 namespace The2048.Core.Tests;
 
@@ -804,5 +805,113 @@ public class AchievementsTests
         Assert.DoesNotContain("Packed House", result);
         Assert.Equal(1, result.Count(n => n == "Cornerstone"));
         Assert.Equal(1, result.Count(n => n == "Twin Peaks"));
+    }
+
+    // ------------------------------------------------------------------
+    // GameState-level achievement orchestration (Task 8)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void GameState_Move_LegalMove_EvaluatesAchievements_AndPopulatesLastUnlockedAchievements()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 3, 0, 13, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.False(state.Achievements.IsUnlocked("First Merge"));
+
+        // Act (move 1)
+        // [2,2,0,0] -> [4,0,0,0]; spawn (1,0)=2; score 4; tile 4 unlocks "First Merge"
+        var move1 = state.Move(Direction.Left);
+
+        // Assert (move 1)
+        Assert.True(move1);
+        Assert.Equal(new[] { "First Merge" }, state.LastUnlockedAchievements.ToArray());
+        Assert.True(state.Achievements.IsUnlocked("First Merge"));
+        Assert.NotNull(state.LastMoveResult);
+        Assert.Equal(4, state.LastMoveResult!.ScoreDelta);
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(1, state.MoveCount);
+        Assert.Equal(4, state.Board[0, 0]);
+
+        // Act (move 2)
+        // (0,0)=4,(1,0)=2 -> (2,0)=4,(3,0)=2; spawn (3,3)=2; no new achievement
+        var move2 = state.Move(Direction.Down);
+
+        // Assert (move 2)
+        Assert.True(move2);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.True(state.Achievements.IsUnlocked("First Merge"));
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(2, state.MoveCount);
+    }
+
+    [Fact]
+    public void GameState_Move_IllegalMove_DoesNotEvaluateAchievements_AndLeavesLastUnlockedAchievementsEmpty()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        // board row0 [2,2,0,0]; no move has been made yet
+        var rng = new ScriptedRandomSource(0, 0, 0, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+
+        // Act
+        var result = state.Move(Direction.Up);
+
+        // Assert
+        Assert.False(result);
+        Assert.Empty(state.LastUnlockedAchievements);
+        foreach (AchievementDefinition definition in state.Achievements.Definitions)
+        {
+            Assert.False(state.Achievements.IsUnlocked(definition.Name));
+        }
+
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(4, rng.NextCalls.Count);
+    }
+
+    [Fact]
+    public void GameState_StartNewGame_ResetsAchievements_AndAllowsUnlockAgain()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        // StartNewGame (4), Move(Left) (2), StartNewGame (4), Move(Left) (2)
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+
+        // Act (first game)
+        var move1 = state.Move(Direction.Left);
+
+        // Assert (first game)
+        Assert.True(move1);
+        Assert.Equal(new[] { "First Merge" }, state.LastUnlockedAchievements.ToArray());
+        Assert.True(state.Achievements.IsUnlocked("First Merge"));
+
+        // Act (restart)
+        state.StartNewGame();
+
+        // Assert (after restart)
+        Assert.Empty(state.LastUnlockedAchievements);
+        foreach (AchievementDefinition definition in state.Achievements.Definitions)
+        {
+            Assert.False(state.Achievements.IsUnlocked(definition.Name));
+        }
+
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.CurrentScore);
+
+        // Act (second game)
+        var move2 = state.Move(Direction.Left);
+
+        // Assert (second game)
+        Assert.True(move2);
+        Assert.Equal(new[] { "First Merge" }, state.LastUnlockedAchievements.ToArray());
+        Assert.True(state.Achievements.IsUnlocked("First Merge"));
+        Assert.Equal(1, state.MoveCount);
     }
 }

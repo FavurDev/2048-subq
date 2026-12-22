@@ -898,4 +898,77 @@ public class GameOverTests
         Assert.True(Rules.HasPossibleMerge(grid));
         GridAssert.AreEqual(snapshot, grid, "Rules.HasPossibleMerge mutated the input grid");
     }
+
+    // ------------------------------------------------------------------
+    // GameState-level game-over orchestration (Task 8)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void GameState_IsGameOver_BecomesTrue_AfterMoveFillsLastCellWithNoMerges()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        // StartNewGame consumes 4 values; Move(Right) consumes cell index 0 and roll 90
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 0, 90);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        Assert.False(state.IsGameOver);
+
+        // Rebuild the board as a deterministic 15-tile pre-move fixture:
+        //   row0: 2 4 2 4
+        //   row1: 4 2 4 2
+        //   row2: 2 4 2 4
+        //   row3: 2 4 2 0   (only (3,3) empty)
+        state.Board.Clear();
+        var placeRng = new ScriptedRandomSource(
+            0, 0, 0, 90, 0, 0, 0, 90,
+            0, 90, 0, 0, 0, 90, 0, 0,
+            0, 0, 0, 90, 0, 0, 0, 90,
+            0, 0, 0, 90, 0, 0);
+        int[,] expectedPreMove = TestBoards.Grid(
+            [2, 4, 2, 4],
+            [4, 2, 4, 2],
+            [2, 4, 2, 4],
+            [2, 4, 2, 0]);
+
+        for (int i = 0; i < 15; i++)
+        {
+            TileSpawn? spawned = state.Board.SpawnTile(placeRng);
+            Assert.True(spawned.HasValue);
+        }
+
+        GridAssert.AreEqual(expectedPreMove, state.Board.Grid);
+
+        // Act (legal non-merging move that fills the last cell)
+        // slide Right: row3 [2,4,2,0] -> [0,2,4,2], delta 0, no merges
+        // spawn into the only empty cell (3,0): cell index 0, roll 90 -> 4
+        // final board = FullCheckerboard
+        var moveResult = state.Move(Direction.Right);
+
+        // Assert
+        Assert.True(moveResult);
+        GridAssert.AreEqual(TestBoards.FullCheckerboard(), state.Board.Grid);
+        Assert.True(state.IsGameOver);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(1, state.MoveCount);
+        Assert.NotNull(state.LastMoveResult);
+        Assert.True(state.LastMoveResult!.BoardChanged);
+        Assert.Equal(0, state.LastMoveResult.ScoreDelta);
+        Assert.Empty(state.LastMoveResult.Merges);
+        Assert.Equal(new TileSpawn(3, 0, 4), state.LastMoveResult.SpawnedTileInfo!.Value);
+        Assert.True(state.LastMoveResult.SpawnedTile);
+
+        // Act (move while game over)
+        var nextCallsBefore = rng.NextCalls.Count;
+        Assert.Equal(6, nextCallsBefore);
+        var blockedResult = state.Move(Direction.Left);
+
+        // Assert
+        Assert.False(blockedResult);
+        GridAssert.AreEqual(TestBoards.FullCheckerboard(), state.Board.Grid);
+        Assert.Equal(1, state.MoveCount);
+        Assert.Equal(nextCallsBefore, rng.NextCalls.Count);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.True(state.IsGameOver);
+    }
 }

@@ -1,5 +1,6 @@
 using Xunit;
 using The2048.Core;
+using The2048.Core.Tests.TestHelpers;
 
 namespace The2048.Core.Tests;
 
@@ -475,5 +476,209 @@ public class HistoryUndoTests
 
         history.Clear();
         Assert.Equal(0, history.Count);
+    }
+
+    // ------------------------------------------------------------------
+    // GameState-level undo and restart orchestration (Task 8)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void GameState_Undo_AfterLegalMoves_RestoresExactPriorBoardAndScore_AndDecrementsMoveCount()
+    {
+        // ARRANGE
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        // StartNewGame:     row0 [2,2,0,0]
+        // Move(Left):       slide -> row0 [4,0,0,0]; spawn cell index 3 of 15 -> (1,0), value 2
+        // Move(Down):       slide -> (2,0)=4, (3,0)=2; spawn cell index 13 of 14 -> (3,3), value 2
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 3, 0, 13, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        var expectedInitial = Grid(2, 2, 0, 0,
+                                    0, 0, 0, 0,
+                                    0, 0, 0, 0,
+                                    0, 0, 0, 0);
+        var expectedAfterMove1 = Grid(4, 0, 0, 0,
+                                       2, 0, 0, 0,
+                                       0, 0, 0, 0,
+                                       0, 0, 0, 0);
+        var expectedAfterMove2 = Grid(0, 0, 0, 0,
+                                       0, 0, 0, 0,
+                                       4, 0, 0, 0,
+                                       2, 0, 0, 2);
+
+        // ACT + ASSERT (two legal moves)
+        var move1 = state.Move(Direction.Left);
+        Assert.True(move1);
+        AssertGridEqual(expectedAfterMove1, state.Board.Grid);
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal(1, state.MoveCount);
+        Assert.Equal(1, state.History.Count);
+
+        var move2 = state.Move(Direction.Down);
+        Assert.True(move2);
+        AssertGridEqual(expectedAfterMove2, state.Board.Grid);
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal(2, state.MoveCount);
+        Assert.Equal(2, state.History.Count);
+
+        // ACT + ASSERT (undo 1)
+        var undo1 = state.Undo();
+        Assert.True(undo1);
+        AssertGridEqual(expectedAfterMove1, state.Board.Grid);
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal(1, state.MoveCount);
+        Assert.Equal(1, state.History.Count);
+        Assert.Null(state.LastMoveResult);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.False(state.IsGameOver);
+        Assert.True(state.Achievements.IsUnlocked("First Merge"));
+
+        // ACT + ASSERT (undo 2)
+        var undo2 = state.Undo();
+        Assert.True(undo2);
+        AssertGridEqual(expectedInitial, state.Board.Grid);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.Null(state.LastMoveResult);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.False(state.IsGameOver);
+
+        // ACT + ASSERT (undo 3 on empty history)
+        var undo3 = state.Undo();
+        Assert.False(undo3);
+        AssertGridEqual(expectedInitial, state.Board.Grid);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.Equal(8, rng.NextCalls.Count);
+    }
+
+    [Fact]
+    public void GameState_Undo_OnEmptyHistory_ReturnsFalse_WithNoStateChangeAndNoRngDraw()
+    {
+        // ARRANGE
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 0, 0, 0, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        var boardBefore = state.Board.Grid;
+        var nextCallsBefore = rng.NextCalls.Count;
+        Assert.Equal(4, nextCallsBefore);
+        Assert.Equal(0, state.History.Count);
+        Assert.Equal(0, state.MoveCount);
+
+        // ACT
+        bool result = false;
+        var exception = Record.Exception(() => result = state.Undo());
+
+        // ASSERT
+        Assert.Null(exception);
+        Assert.False(result);
+        AssertGridEqual(boardBefore, state.Board.Grid);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.HighScore);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.Null(state.LastMoveResult);
+        Assert.False(state.IsGameOver);
+        Assert.Equal(nextCallsBefore, rng.NextCalls.Count);
+
+        // ACT + ASSERT (after StartNewGame the history is empty again)
+        state.StartNewGame();
+        Assert.Equal(0, state.History.Count);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(8, rng.NextCalls.Count);
+        var secondResult = state.Undo();
+        Assert.False(secondResult);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.Equal(8, rng.NextCalls.Count);
+        AssertGridEqual(boardBefore, state.Board.Grid);
+    }
+
+    [Fact]
+    public void GameState_StartNewGame_ResetsBoardScoreMoveCountHistoryAndAchievements_PreservesHighScore()
+    {
+        // ARRANGE
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        // StartNewGame (4 draws), Move(Left) (2 draws), StartNewGame (4 draws)
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 3, 0, 0, 0, 0, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+
+        // ACT (produce non-initial state)
+        var moveResult = state.Move(Direction.Left);
+
+        // ASSERT (preconditions before reset)
+        Assert.True(moveResult);
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal("4", File.ReadAllText(temp.Path));
+        Assert.Equal(1, state.MoveCount);
+        Assert.Equal(1, state.History.Count);
+        Assert.Equal(new[] { "First Merge" }, state.LastUnlockedAchievements.ToArray());
+        Assert.True(state.Achievements.IsUnlocked("First Merge"));
+        Assert.NotNull(state.LastMoveResult);
+
+        // ACT
+        state.StartNewGame();
+
+        // ASSERT
+        AssertGridEqual(
+            TestBoards.Grid([2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]),
+            state.Board.Grid);
+        Assert.Equal(
+            GameState.InitialTileCount,
+            state.Board.Grid.Cast<int>().Count(value => value != 0));
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.Score.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal(4, state.Score.HighScore);
+        Assert.Equal("4", File.ReadAllText(temp.Path));
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.Null(state.LastMoveResult);
+        Assert.False(state.IsGameOver);
+        foreach (var definition in state.Achievements.Definitions)
+        {
+            Assert.False(state.Achievements.IsUnlocked(definition.Name));
+        }
+    }
+
+    [Fact]
+    public void GameState_Undo_WhenMoveCountIsZero_DoesNotGoNegative()
+    {
+        // ARRANGE
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        var rng = new ScriptedRandomSource(0, 0, 0, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        state.History.Push(TestBoards.Empty(), 0);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(1, state.History.Count);
+        Assert.Equal(4, rng.NextCalls.Count);
+
+        // ACT
+        var result = state.Undo();
+
+        // ASSERT
+        Assert.True(result);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        AssertGridEqual(TestBoards.Empty(), state.Board.Grid);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.HighScore);
+        Assert.Null(state.LastMoveResult);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.False(state.IsGameOver);
+        Assert.Equal(4, rng.NextCalls.Count);
     }
 }

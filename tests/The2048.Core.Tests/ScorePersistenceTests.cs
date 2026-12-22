@@ -583,4 +583,92 @@ public class ScorePersistenceTests
         Assert.Null(exception);
         Assert.False(Directory.Exists(directory));
     }
+
+    // ------------------------------------------------------------------
+    // GameState-level high-score orchestration (Task 8)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void GameState_Constructor_LoadsHighScoreFromFile_AndExposesHighScorePath()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "1234");
+        var rng = new ScriptedRandomSource(0, 0, 0, 0);
+
+        // Act
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+
+        // Assert
+        Assert.Equal(1234, state.HighScore);
+        Assert.Equal(1234, state.Score.HighScore);
+        Assert.Equal(temp.Path, state.HighScorePath);
+        Assert.Equal(temp.Path, state.Score.HighScorePath);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.Score.CurrentScore);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.False(state.IsGameOver);
+        Assert.Null(state.LastMoveResult);
+        Assert.Empty(state.LastUnlockedAchievements);
+        Assert.Equal(2, state.Board.Grid.Cast<int>().Count(value => value != 0));
+        Assert.Equal("1234", File.ReadAllText(temp.Path));
+    }
+
+    [Fact]
+    public void GameState_PersistHighScore_WritesHighScoreToDisk_AndNoTempFileRemains()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "0");
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 3, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        var move = state.Move(Direction.Left);
+        Assert.True(move);
+        Assert.Equal(4, state.CurrentScore);
+        Assert.Equal(4, state.HighScore);
+        Assert.Equal("4", File.ReadAllText(temp.Path));
+
+        // prove PersistHighScore itself writes the file
+        File.Delete(temp.Path);
+        Assert.False(File.Exists(temp.Path));
+
+        // Act
+        var exception = Record.Exception(() => state.PersistHighScore());
+
+        // Assert
+        Assert.Null(exception);
+        Assert.True(File.Exists(temp.Path));
+        Assert.Equal("4", File.ReadAllText(temp.Path));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(temp.Path)!, "*.tmp"));
+        var reloaded = new GameState(
+            temp.Path, new ScriptedRandomSource(0, 0, 0, 0), new NoTwist(), startNewGame: true);
+        Assert.Equal(4, reloaded.HighScore);
+        Assert.Equal(4, reloaded.Score.HighScore);
+    }
+
+    [Fact]
+    public void GameState_StartNewGame_PreservesHighScoreAndHighScoreFile()
+    {
+        // Arrange
+        using var temp = new TempHighScoreFile();
+        File.WriteAllText(temp.Path, "500");
+        var rng = new ScriptedRandomSource(0, 0, 0, 0, 0, 0, 0, 0);
+        var state = new GameState(temp.Path, rng, new NoTwist(), startNewGame: true);
+        Assert.Equal(500, state.HighScore);
+        Assert.Equal(0, state.CurrentScore);
+
+        // Act
+        state.StartNewGame();
+
+        // Assert
+        Assert.Equal(500, state.HighScore);
+        Assert.Equal(500, state.Score.HighScore);
+        Assert.Equal(0, state.CurrentScore);
+        Assert.Equal(0, state.MoveCount);
+        Assert.Equal(0, state.History.Count);
+        Assert.Equal("500", File.ReadAllText(temp.Path));
+        Assert.Equal(2, state.Board.Grid.Cast<int>().Count(value => value != 0));
+        Assert.False(state.IsGameOver);
+    }
 }
