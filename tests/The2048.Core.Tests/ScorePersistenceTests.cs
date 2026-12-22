@@ -671,4 +671,38 @@ public class ScorePersistenceTests
         Assert.Equal(2, state.Board.Grid.Cast<int>().Count(value => value != 0));
         Assert.False(state.IsGameOver);
     }
+
+    /// <summary>
+    /// Verifies that when the temporary-file write fails and the best-effort temporary-file cleanup
+    /// delete also fails, <see cref="Score.SaveHighScore()"/> still logs the save-failure warning and
+    /// never throws. The overlong filename component exceeds the platform limit for both operations.
+    /// </summary>
+    [Fact]
+    public void SaveHighScore_WhenTempWriteFailsAndCleanupDeleteFails_LogsWarningAndDoesNotThrow()
+    {
+        // Arrange
+        const string warningPrefix = "[warning] high score save failed: ";
+        string overlongFileName = new string('a', 300) + ".txt";
+        using var temp = new TempHighScoreFile();
+        string directory = Path.GetDirectoryName(temp.Path)!;
+        string longPath = Path.Combine(directory, overlongFileName);
+        var log = new StringWriter();
+        var score = new Score(longPath, log);
+        score.Add(100);
+        Assert.True(Directory.Exists(directory));
+        Assert.False(File.Exists(longPath));
+
+        // Act
+        var exception = Record.Exception(() => score.SaveHighScore());
+
+        // Assert
+        Assert.Null(exception);
+        string logText = log.ToString();
+        Assert.StartsWith(warningPrefix, logText);
+        Assert.EndsWith(Environment.NewLine, logText);
+        Assert.True(logText.Length > warningPrefix.Length + Environment.NewLine.Length);
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+        Assert.Empty(Directory.GetFiles(directory));
+        Assert.False(File.Exists(longPath));
+    }
 }

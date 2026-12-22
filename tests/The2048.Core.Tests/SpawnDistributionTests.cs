@@ -879,4 +879,85 @@ public class SpawnDistributionTests
         Assert.Null(defaultState.LastMoveResult);
         Assert.Empty(defaultState.LastUnlockedAchievements);
     }
+
+    /// <summary>
+    /// Verifies that passing a null random source to <see cref="Board.SpawnTile"/>
+    /// throws <see cref="ArgumentNullException"/> and leaves the board unchanged.
+    /// </summary>
+    [Fact]
+    public void SpawnTile_NullRng_ThrowsArgumentNullExceptionAndLeavesBoardUnchanged()
+    {
+        // ARRANGE
+        int[,] beforeGrid = TestBoards.SowRow_2240();
+        var board = new Board(beforeGrid);
+        Assert.True(board.HasEmptyCell());
+
+        // ACT
+        Exception? exception = Record.Exception(() => board.SpawnTile(null!));
+
+        // ASSERT
+        Assert.NotNull(exception);
+        var argumentException = Assert.IsType<ArgumentNullException>(exception);
+        Assert.Equal("rng", argumentException.ParamName);
+        GridAssert.AreEqual(beforeGrid, board.Grid);
+        Assert.Equal(2, board[0, 0]);
+        Assert.Equal(2, board[0, 1]);
+        Assert.Equal(4, board[0, 2]);
+    }
+
+    /// <summary>
+    /// Verifies that two <see cref="SystemRandomSource"/> instances created with the same seed
+    /// produce identical <see cref="SystemRandomSource.NextDouble"/> sequences and that every
+    /// value lies in the [0.0, 1.0) interval.
+    /// </summary>
+    [Fact]
+    public void SystemRandomSource_NextDouble_SameSeedProducesIdenticalSequenceInUnitInterval()
+    {
+        // ARRANGE
+        const int seed = 424242;
+        const int drawCount = 1000;
+        var rngA = new SystemRandomSource(seed);
+        var rngB = new SystemRandomSource(seed);
+        var drawsA = new List<double>();
+        var drawsB = new List<double>();
+
+        // ACT
+        for (int i = 0; i < drawCount; i++)
+        {
+            drawsA.Add(rngA.NextDouble());
+            drawsB.Add(rngB.NextDouble());
+        }
+
+        // ASSERT
+        Assert.Equal(drawCount, drawsA.Count);
+        Assert.Equal(drawCount, drawsB.Count);
+        Assert.Equal(drawsA, drawsB);
+        foreach (double value in drawsA)
+        {
+            Assert.False(double.IsNaN(value));
+            Assert.True(value >= 0.0, "NextDouble must be >= 0.0");
+            Assert.True(value < 1.0, "NextDouble must be < 1.0");
+        }
+
+        Assert.True(drawsA.Distinct().Count() > 1);
+    }
+
+    /// <summary>
+    /// Verifies that the parameterless <see cref="SystemRandomSource"/> constructor yields a
+    /// usable source whose <see cref="SystemRandomSource.NextDouble"/> returns a value in [0.0, 1.0).
+    /// </summary>
+    [Fact]
+    public void SystemRandomSource_ParameterlessConstructor_NextDouble_ReturnsValueInUnitInterval()
+    {
+        // ARRANGE
+        var rng = new SystemRandomSource();
+
+        // ACT
+        double value = rng.NextDouble();
+
+        // ASSERT
+        Assert.False(double.IsNaN(value));
+        Assert.True(value >= 0.0, "NextDouble must be >= 0.0");
+        Assert.True(value < 1.0, "NextDouble must be < 1.0");
+    }
 }

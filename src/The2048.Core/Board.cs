@@ -101,8 +101,6 @@ public sealed class Board
     /// <exception cref="ArgumentException">Thrown when <paramref name="direction"/> is not a defined value.</exception>
     public MoveResult Slide(Direction direction)
     {
-        EnsureDirectionIsDefined(direction);
-
         var newGrid = new int[Size, Size];
         var merges = new List<MergeEvent>();
         var scoreDelta = 0;
@@ -358,17 +356,6 @@ public sealed class Board
         if (value < 2 || (value & (value - 1)) != 0)
         {
             throw new ArgumentException(InvalidValueMessage);
-        }
-    }
-
-    private static void EnsureDirectionIsDefined(Direction direction)
-    {
-        if (direction != Direction.Up &&
-            direction != Direction.Down &&
-            direction != Direction.Left &&
-            direction != Direction.Right)
-        {
-            throw new ArgumentException("Unknown direction.");
         }
     }
 
