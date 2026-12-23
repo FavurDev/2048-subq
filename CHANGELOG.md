@@ -8,6 +8,175 @@ no versioned release tag exists yet.
 
 ## [Unreleased]
 
+## Sprint 3 — Phase 1 Sprint 3 (Desktop GUI, Visual Proof, CI, Packaging and Documentation) — 2026-12-23
+
+Sprint 3 completed Phase 1 by delivering the remaining Milestone 3 WinForms GUI work (the
+`src/The2048.App` rendering stack, the production `GameWindow` and `Program`, live GUI
+verification, and the five `visual-proof/` captures plus manifest) and Milestone 4 (the
+GitHub Actions CI workflow, the four-RID publish matrix with the packaged `win-x64` launch,
+the twelve-section `README.md`, and the final verification pass). Sprint 2 delivered no tasks;
+its remaining Milestone 3 work was folded into Sprint 3 as Tasks 5–7, so no Sprint 2 section
+appears in this changelog.
+
+### Added
+
+- **WinForms rendering stack (`src/The2048.App`)**
+  - `src/The2048.App/TilePalette.cs` — the single source of the programmatic color palette as
+    ARGB constants: `Background` `#1E1B18`, `BoardFrame` `#2C2723`, `EmptyCell` `#3A342E`,
+    tile backgrounds `Tile2` `#EEE4DA`, `Tile4` `#EDE0C8`, `Tile8` `#F2B179`,
+    `Tile16` `#F59563`, `Tile32` `#F67C5F`, `Tile64` `#F65E3B`, `Tile128` `#EDCF72`,
+    `Tile256` `#EDCC61`, `Tile512` `#EDC850`, `Tile1024` `#EDC53F`, `Tile2048` `#EDC22E`,
+    `TileFallback` `#3C3A32`, `TextDark` `#776E65`, `TextLight` `#F9F6F2`,
+    `Accent` `#E94560`, `AccentAlt` `#F2B179`, `HudText` `#F9F6F2`, and `OverlayDim`
+    `#B0000000` (alpha `0xB0`). `ForTile(int)` returns the 11 documented tile colors and the
+    `#3C3A32` fallback for 0, negative, above 2048 or any unlisted value; `ForTileText(int)`
+    returns `TextDark` for 2 and 4 and `TextLight` for 8 and above and unknown values. Both are
+    total and never throw.
+  - `src/The2048.App/AnimationState.cs` — render-only animation state with constants
+    `MoveAnimationMs = 120`, `MergePulseMs = 180`, `ParticleLifetimeMs = 400`,
+    `ToastDurationMs = 2500` and `ToastFadeMs = 300`; `BeginMove(MoveResult)` records the merge
+    events and generates deterministic particles (8 per merge at fixed angles, radii and accent
+    colors — no `Random`, `DateTime` or `Guid`); `EnqueueToast`/`Update` drain toasts in a FIFO
+    queue one at a time at full opacity for `ToastDurationMs` then fade over `ToastFadeMs`;
+    `Clear()` resets everything. Negative or NaN elapsed time is treated as 0. It never calls a
+    Core mutator.
+  - `src/The2048.App/InputHandler.cs` — stateless key mapper: arrow keys → `Move` with the
+    matching `Direction`, `U` and `Ctrl+Z` → `Undo`, `R` → `Restart`, `Escape` → `Quit`,
+    anything else → `None` (`InputCommandKind` / `InputCommand`).
+  - `src/The2048.App/Renderer.cs` — nine-stage GDI+ renderer in fixed order: (1) background,
+    (2) HUD at `(30, 24, 640, 110)` (title `Favur 2048`, `Score`, `Best`, Streak Fever name
+    and status), (3) board frame at `(110, 150, 480, 480)` with 5 px padding, (4) 16 empty
+    cells of 110×110 with 10 px gaps, (5) non-zero tiles with value text (34 px up to 64,
+    30 px up to 512, 26 px up to 2048, 22 px above 2048) and move/merge transform, (6) merge
+    particles, (7) achievement toast at `(110, 150, 480, 44)`, (8) game-over overlay at
+    `(110, 150, 480, 480)` over the still-visible board (`Game Over`, `Final score: <n>`,
+    `Press R to restart · Esc to quit`), (9) footer at `(30, 710, 640, 60)`
+    (`Arrows: move · U/Ctrl+Z: undo · Esc: quit`). The font family comes only from
+    `SystemFonts.DefaultFont.FontFamily`; no image, bitmap or font file is loaded, and the
+    renderer never mutates game or animation state.
+
+- **Production window and composition root (`src/The2048.App`)**
+  - `src/The2048.App/GameWindow.cs` replaces the Sprint 1 spike: window title exactly
+    `Favur 2048`, 700×800 `ClientSize`, `FormBorderStyle.FixedSingle`, `MaximizeBox = false`,
+    `AutoScaleMode = None`, `DoubleBuffered = true`, `KeyPreview = true`, `StartPosition =
+    CenterScreen`, and the `WM_WINDOWPOSCHANGING` (0x0046) size lock; a 16 ms
+    `System.Windows.Forms.Timer` and a `Stopwatch` drive `AnimationState`; `OnKeyDown` maps keys
+    via `InputHandler` and applies `GameState.Move`, `Undo` or `StartNewGame` (restart only at
+    game over); `OnPaint` delegates to `Renderer.Render`; `OnFormClosing` calls
+    `GameState.PersistHighScore()`.
+  - `src/The2048.App/Program.cs` is the production composition root: reads `THE2048_SEED`
+    (valid `int` → seeded `SystemRandomSource`, otherwise time-seeded) and `THE2048_DEBUG`
+    (stack traces only when exactly `"1"`), composes `GameState`, `Renderer`, `AnimationState`,
+    `InputHandler` and `GameWindow`, calls `ApplicationConfiguration.Initialize()` and
+    `Application.Run(window)`. Exit code `0` on normal close; exit code `1` on GUI
+    initialization failure with stderr `[error] Failed to initialize the GUI: <message>`; exit
+    code `2` on any other unhandled fatal error with stderr
+    `[error] Unexpected fatal error: <message>`.
+
+- **Visual proof (`visual-proof/`)**
+  - Five 700×800 captures from the real running `Favur 2048` window: `01-first-light.png`,
+    `02-tiles-after-moves.png`, `03-merge-feedback.png`, `04-achievement-toast.png` and
+    `05-game-over.png`.
+  - `visual-proof/README.md` (284 lines) — the manifest recording, for each capture, the file
+    name, what it demonstrates, the exact input sequence (keys, seed/restart steps) and the
+    capture date, plus the environment, launch commands, toast-timing and undo/illegal-move
+    measurements, and the high-score persistence checks.
+
+- **GitHub Actions CI (`.github/workflows/ci.yml`)**
+  - Triggered on `push` and `pull_request`; one `build-and-test` job on `windows-latest` with
+    steps: `actions/checkout@v4`; `actions/setup-dotnet@v6` with `dotnet-version: '10.0.x'`;
+    `dotnet restore The2048.sln`; `dotnet build The2048.sln --no-restore --configuration
+    Release`; `dotnet test The2048.sln --no-build --configuration Release --verbosity normal
+    --collect "XPlat Code Coverage" --results-directory reports/coverage`; and
+    `actions/upload-artifact@v4` with `if: always()` uploading
+    `reports/coverage/**/coverage.cobertura.xml`. No step uses `continue-on-error` or
+    suppresses exit codes.
+
+- **Standalone packaging matrix**
+  - `win-x64` publish
+    (`dotnet publish src/The2048.App/The2048.App.csproj -c Release -r win-x64 --self-contained
+    true -p:PublishSingleFile=true -o dist/win-x64`) exits 0 and produces
+    `dist/win-x64/The2048.App.exe` (116,007,981 bytes), which launches the `Favur 2048` window.
+  - `osx-arm64`, `osx-x64` and `linux-x64` publishes were each executed and each exited 1 with
+    verbatim `error NETSDK1082: There was no runtime pack for
+    Microsoft.WindowsDesktop.App.WindowsForms available for the specified RuntimeIdentifier
+    '<rid>'.` (`'osx-arm64'`, `'osx-x64'`, `'linux-x64'`). WinForms is Windows-only (ADR-002,
+    SOW-OQ-004); non-Windows artifacts are not runnable.
+
+- **Complete `README.md`**
+  - The twelve-section `README.md` (570 lines): overview; target language/runtime/prerequisites
+    (.NET SDK 10.0.204, Windows 11 x64); WinForms GUI approach with the Windows-only
+    disclosure; the retained Streak Fever twist section with its four-constraint table,
+    rejected alternatives and `[2,4,2,0]` erratum; setup; build/validation; test and
+    coverage (both observed SDK 10.0.204 summaries, finding `RF-60e34b06e68e90467541`, and
+    the SOW-OQ-003 tolerance assumption of 850–950 twos per 1,000 seeded spawns / 90% ±5
+    percentage points); run; controls; the 12 achievements; CI; and standalone packaging for
+    all four RIDs.
+
+- **Verification**
+  - `dotnet build The2048.sln --configuration Release` exits 0 with `0 Error(s)`.
+  - `dotnet test The2048.sln --configuration Release` exits 0 with `Failed: 0`,
+    `Passed: 287`, `Skipped: 0`, `Total: 287` (287/287 tests passing).
+  - `dotnet test The2048.sln --collect "XPlat Code Coverage" --results-directory
+    reports/coverage` exits 0; the cobertura report shows `The2048.Core` at 100% line and
+    100% branch coverage (Debug: 795/795 lines, 209/209 branches, 17 classes; Release:
+    535/535 lines, 209/209 branches).
+
+### Changed
+
+- `src/The2048.App/GameWindow.cs` and `src/The2048.App/Program.cs` replaced the Sprint 1
+  spike window (TD-001 resolved): the app is now the full playable game with the same window
+  contract (title `Favur 2048`, 700×800 non-resizable client area) and the same exit-code
+  and stderr-prefix contract.
+- `Renderer` now creates every font through a private `CreateFont` helper using
+  `GraphicsUnit.Pixel`, matching the fixed device-pixel layout constants.
+- `GameWindow.HandleTimerTick` now invalidates when `wasAnimating || _animation.IsAnimating`
+  so the tick that ends the last animation repaints the final frame.
+- The merged-tile animation scale was corrected to 1.08 → 1.00.
+- `README.md` grew from the 76-line twist draft to the complete twelve-section document;
+  `.github/workflows/ci.yml` was added.
+- `dist/` and `reports/` remain git-ignored (already present since Sprint 1) and cover the
+  generated publish and coverage outputs.
+
+### Fixed
+
+- Renderer fonts now use `GraphicsUnit.Pixel`, fixing the 150% DPI toast and HUD text
+  clipping (`RF-ef8d4bdff4cfdc2484b2`, `RF-47796a5b13f9859dd8c7`).
+- `GameWindow.HandleTimerTick` repaints on the animating-to-rest tick (`wasAnimating ||
+  _animation.IsAnimating`), so the final animation frame is cleared (`RF-8e550963374e1bed0fb4`).
+- Merged-tile animation scale corrected to 1.08 → 1.00 (`RF-b008682bc9479b00c69c`).
+
+### Known issues
+
+- **Non-blocking LOW technical debt**: TD-015 and TD-018..TD-028 in
+  `registry://technical-debt.md` remain open, including: `Renderer.cs` is 654 lines (above the
+  ~500-line guideline, TD-018); `AnimationState.ActiveMerges`/`Particles` expose live
+  `List<T>` instances typed as `IReadOnlyList<T>` (TD-019); an exception escaping
+  `Application.Run` after the message loop starts is reported with the GUI-init prefix and
+  exit code 1 instead of the fatal prefix and exit code 2 (TD-020); `visual-proof/README.md`
+  wording issues (TD-021, TD-022); the live HUD `Best` increment was not re-observed in the
+  final round because the persisted `Best` (340) exceeded the maximum observed score (116)
+  (TD-023); `registry://docs/phase-1-architecture.md` still describes the pre-fix
+  `Timer.Tick` repaint condition (TD-024); README wording/traceability items (TD-025..TD-028);
+  and the retained twist-draft formatting/terminology items (TD-015 lineage).
+- **Remote CI run not observable**: the GitHub-hosted Actions run cannot be observed from
+  this workspace (FM-013, ADR-008); the workflow is validated by YAML parsing plus local
+  execution of the identical commands.
+- **Windows-only packaging**: WinForms targets Windows only (ADR-002), so `osx-arm64`,
+  `osx-x64` and `linux-x64` publishes fail with `NETSDK1082` and their artifacts are not
+  runnable.
+- **Restore feed override on this host**: the host `NuGet.Config` points at unreachable
+  internal feeds, so restore-dependent commands were run with
+  `RestoreSources=https://api.nuget.org/v3/index.json` (documented in `README.md`).
+- **No automated coverage for the WinForms app**: `tests/The2048.Core.Tests` references only
+  `The2048.Core`, so `Renderer`, `AnimationState`, `GameWindow` and `Program` are verified by
+  live launches, visual-proof inspection and code review; exit-code paths 1 and 2 remain
+  source-verified only.
+- **Test summary wording on SDK 10.0.204**: default verbosity prints
+  `Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287`, while
+  `--verbosity normal` prints `Test Run Successful.` / `Total tests: 287` /
+  `Passed: 287` without the literal `Failed: 0` (`RF-60e34b06e68e90467541`).
+
 ## Sprint 1 — Phase 1 Sprint 1 (Headless Core Model, Deterministic Test Suite and Committed Twist) — 2026-12-22
 
 Sprint 1 delivered Milestones 1 and 2 of Phase 1: the three-project .NET solution scaffold,
