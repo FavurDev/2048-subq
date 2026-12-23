@@ -1,0 +1,59 @@
+Sprint 3 Task 2 - four-RID publish matrix verbatim log
+Host: Windows 11 x64, .NET SDK 10.0.204
+Date: 2026-12-23 (UTC)
+Env used for all successful runs: RestoreSources=https://api.nuget.org/v3/index.json
+(host NuGet.Config has unreachable internal feeds nuget.maplarge.net / teamcity.maplarge.com)
+
+====================================================================
+[1] win-x64  -- EXIT 0  (process_results_id dotnet-0c0ed7)
+Command: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/win-x64
+Executed argv: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r win-x64 -p PublishSingleFile=true -o dist/win-x64 --self-contained
+--- stdout (complete) ---
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  The2048.Core -> C:\Runs\actual-2048-subq\src\The2048.Core\bin\Release\net10.0\The2048.Core.dll
+  The2048.App -> C:\Runs\actual-2048-subq\src\The2048.App\bin\Release\net10.0-windows\win-x64\The2048.App.dll
+  The2048.App -> C:\Runs\actual-2048-subq\dist\win-x64\
+--- stderr (complete) ---
+(empty)
+Artifact: dist/win-x64/The2048.App.exe = 116,007,981 bytes (mtime 2026-12-23T01:51:36Z)
+
+====================================================================
+[2] osx-arm64  -- EXIT 1  (process_results_id dotnet-5780df)
+Command: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -o dist/osx-arm64
+Executed argv: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r osx-arm64 -p PublishSingleFile=true -o dist/osx-arm64 --self-contained
+--- stdout (complete) ---
+  Determining projects to restore...
+  Restored C:\Runs\actual-2048-subq\src\The2048.Core\The2048.Core.csproj (in 1.99 sec).
+  Restored C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj (in 1.99 sec).
+C:\Program Files\dotnet\sdk\10.0.204\Sdks\Microsoft.NET.Sdk\targets\Microsoft.NET.Sdk.FrameworkReferenceResolution.targets(544,5): error NETSDK1082: There was no runtime pack for Microsoft.WindowsDesktop.App.WindowsForms available for the specified RuntimeIdentifier 'osx-arm64'. [C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj]
+--- stderr (complete) ---
+(empty)
+
+====================================================================
+[3] osx-x64  -- EXIT 1  (process_results_id dotnet-835751)
+Command: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r osx-x64 --self-contained true -p:PublishSingleFile=true -o dist/osx-x64
+Executed argv: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r osx-x64 -p PublishSingleFile=true -o dist/osx-x64 --self-contained
+--- stdout (complete) ---
+  Determining projects to restore...
+  Restored C:\Runs\actual-2048-subq\src\The2048.Core\The2048.Core.csproj (in 1.96 sec).
+  Restored C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj (in 1.96 sec).
+C:\Program Files\dotnet\sdk\10.0.204\Sdks\Microsoft.NET.Sdk\targets\Microsoft.NET.Sdk.FrameworkReferenceResolution.targets(544,5): error NETSDK1082: There was no runtime pack for Microsoft.WindowsDesktop.App.WindowsForms available for the specified RuntimeIdentifier 'osx-x64'. [C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj]
+--- stderr (complete) ---
+(empty)
+
+====================================================================
+[4] linux-x64  -- EXIT 1  (process_results_id dotnet-62557c)
+Command: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o dist/linux-x64
+Executed argv: dotnet publish src/The2048.App/The2048.App.csproj -c Release -r linux-x64 -p PublishSingleFile=true -o dist/linux-x64 --self-contained
+--- stdout (complete) ---
+  Determining projects to restore...
+  Restored C:\Runs\actual-2048-subq\src\The2048.Core\The2048.Core.csproj (in 183 ms).
+  Restored C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj (in 183 ms).
+C:\Program Files\dotnet\sdk\10.0.204\Sdks\Microsoft.NET.Sdk\targets\Microsoft.NET.Sdk.FrameworkReferenceResolution.targets(544,5): error NETSDK1082: There was no runtime pack for Microsoft.WindowsDesktop.App.WindowsForms available for the specified RuntimeIdentifier 'linux-x64'. [C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj]
+--- stderr (complete) ---
+(empty)
+
+====================================================================
+Non-Windows artifacts are NOT runnable on macOS/Linux because WinForms is Windows-only (ADR-002, SOW-OQ-004).
+No RID was skipped or silently dropped.
