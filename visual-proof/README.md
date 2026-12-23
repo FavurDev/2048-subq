@@ -1,8 +1,9 @@
 # The2048 — Visual Proof
 
 Captured 2026-12-23 (UTC) from the running `Favur 2048` WinForms window on the real Windows desktop,
-after the round-2 repair that changed `Renderer` fonts to device pixels and made `GameWindow` repaint on
-the animating-to-rest tick. All five PNGs below were recaptured from the patched application.
+from the post-remediation build: the achievement toast is drawn below the board at `(110, 648, 480, 44)`
+(y 648..692), and tile numerals for 8..2048 use `TilePalette.TextInk` (`#241F1B`). All five PNGs below
+were recaptured from this build.
 
 ## Environment
 
@@ -10,25 +11,25 @@ the animating-to-rest tick. All five PNGs below were recaptured from the patched
 - **Toolchain**: .NET SDK `10.0.204`, .NET runtime `10.0.8`
 - **Working directory**: `C:/Runs/actual-2048-subq`
 - **Window**: exactly one application window titled `Favur 2048`, owned by `The2048.App.exe`, client area
-  `700x800` physical pixels, outer bounds `722x856`, `resizable: false`.
-  `window_management(action="get_info")` on launch `win_000012` reported outer bounds `722x856` / client `700x800`;
-  a `window_management(action="maximize")` request returned success while the bounds stayed `722x856` / client `700x800`
-  (the `WM_WINDOWPOSCHANGING` guard held). The host also had an unrelated `python` process with a visible window
-  titled `Favur 2048` (client `1050x1200`); `CaptureTool` was restricted to windows owned by `The2048.App` so it
-  can never target that unrelated window.
+  `700x800` physical pixels, `resizable: false`. This remediation used two real launches: `dotnet-7186c3`
+  (window `win_000026`, `THE2048_SEED=93`) and `dotnet-ff377e` (window `win_000027`,
+  `THE2048_SEED=780`). `CaptureTool find` on the seed-93 launch
+  (`process_results_id: capturetool-a2f3ec`, exit code 0) reported:
+  `FOUND hwnd=0x2A123CA title="Favur 2048" client=700x800 pid=154616 process=The2048.App visible=True`
+  and `WINDOW_COUNT 1`. Both launches were closed with
+  `window_control(action="press", key="Escape")` and exited with code 0 and empty stdout/stderr.
+  `CaptureTool` is restricted to windows owned by the `The2048.App` process.
 - **Launch command (exact argv)**: `dotnet` with positional `run`, option `--project src/The2048.App/The2048.App.csproj`,
   environment variable `THE2048_SEED=<seed>` passed through the structured `environment` parameter:
   `[{"name":"THE2048_SEED","value":"93"}]` or `"780"`.
 - **Capture methods**:
-  - `01-first-light.png`, `02-tiles-after-moves.png` and `05-game-over.png` were captured with
-    `window_observe(action="screenshot", coordinate_space="client", output_path="visual-proof/<name>.png")`
-    (`capture_method: hwnd_printwindow`) of the real running window.
-  - `03-merge-feedback.png` was captured by the throwaway, uncommitted helper `tmp/sprint3_task7/CaptureTool`
-    using `PrintWindow(..., PW_RENDERFULLCONTENT)` 123 ms after sending `Down` with Windows `SendInput`.
-  - `04-achievement-toast.png` is a byte copy of `tmp/sprint3_task7/round2/timeline2/timeline-first.png`,
-    captured by the same helper 289 ms after sending the 4th `Left`.
+  - All five PNGs were captured with the throwaway, uncommitted helper `tmp/sprint3_task7/CaptureTool`
+    using `PrintWindow(..., PW_RENDERFULLCONTENT)` restricted to the `The2048.App` process and `SendInput`
+    keystrokes. The captured filenames and process ids are: `01-first-light.png` (`capturetool-f08279`),
+    `02-tiles-after-moves.png` (`capturetool-0b4f33`), `04-achievement-toast.png` (`capturetool-a19098`),
+    `03-merge-feedback.png` (`capturetool-15dfe4`) and `05-game-over.png` (`capturetool-4792b5`).
   - No image was cropped, resized, annotated, composited, re-encoded or hand-drawn.
-- **AD-9 pre-validation (CaptureTool vs `window_observe`)**:
+- **AD-9 pre-validation (CaptureTool vs `window_observe`, earlier round; same PrintWindow mechanism)**:
   On the stable initial state of `win_000009` (seed 93), `window_observe` wrote
   `tmp/sprint3_task7/ad9/observe-first-light.png` (`obs_000036`) and CaptureTool wrote
   `tmp/sprint3_task7/ad9/capture-first-light.png`. Command and output verbatim:
@@ -69,21 +70,20 @@ the animating-to-rest tick. All five PNGs below were recaptured from the patched
 
 | File | Demonstrates | Input sequence | Captured |
 | --- | --- | --- | --- |
-| `01-first-light.png` | First light of launch `win_000009` (`obs_000035`): 4x4 board with the 2 starting tiles, both value `2` (board `0,0,0,0/2,0,0,0/0,0,0,0/2,0,0,0`); HUD title `Favur 2048`, `Score` 0, `Best` 340, `Streak Fever` / `Streak 0/3, score x1`; footer `Arrows: move · U/Ctrl+Z: undo · Esc: quit`; no toast and no game-over overlay. Matches Oracle seed 93 `START`. Tile pixel `(115,330)` = `#FFEEE4DA`. 9,859 bytes, SHA-256 `af90e7ca74d58209df087b06b94ba209b036bca8e50596bbda5d4bb6a30eb0e8`. | Launch with `THE2048_SEED=93`; no keys sent. | 2026-12-23 (00:38:45 UTC) |
-| `02-tiles-after-moves.png` | Settled state after three legal moves on launch `win_000009` (`obs_000040`): board `2,0,0,0/2,0,0,2/2,0,0,0/2,0,0,0` (5 tiles), `Score` 0, `Best` 340, `Streak 0/3, score x1`, no toast, no overlay. Matches Oracle seed 93 `STEP 3` (`moves=3`, `spawn=1,3=2`). Captured after the 700 ms settle wait; tile pixel `(115,330)` = `#FFEEE4DA` (full-size settled tile, not mid-animation). 11,057 bytes, SHA-256 `e5bc584565b1ce2d94645020e812446cf052da6f4cf926151872c732634a3237`. | Launch with `THE2048_SEED=93`; in this launch also `U` (empty-history undo), `Ctrl+Z` (empty-history undo) and `Left` (illegal at start) were sent first (all no-ops, see below), then `Right`, `Left`, `Left`; waited 700 ms after the last key. | 2026-12-23 (00:46:27 UTC) |
-| `03-merge-feedback.png` | Merge feedback during the merge on move 5 (`dotnet-546543`): board `0,0,0,0/2,0,0,2/4,0,0,0/4,2,0,0`, `Score` 12, `Best` 340, `Streak 2/3, score x3`. The merged tile at row 4, column 1 shows value `4` with the accent pulse outline and an 8-point particle burst around it. No toast, no game-over overlay. Matches Oracle seed 93 `STEP 5` (`merges=3,0=4`, `spawn=1,3=2`). 22,786 bytes, SHA-256 `376aa4032370afaca59c43627caa20f2999c7422eea218df3d75c1b1c8da3a00`. | Launch with `THE2048_SEED=93`; keys `Right` (move 1), `Left` (move 2), `Left` (move 3), `Left` (move 4, first merge, unlocks `First Merge`), `Down` (move 5, merge at row 4 column 1; captured 123 ms after this key). | 2026-12-23 (00:47:13 UTC) |
-| `04-achievement-toast.png` | Full-opacity achievement toast (`pixel(575,188) = #FFE94560`) on launch `win_000009` (`dotnet-0571d2`): board `2,0,0,0/4,0,0,0/2,0,0,0/2,2,0,0`, `Score` 4, `Best` 340, `Streak 1/3, score x2`. Both toast lines are complete and unclipped: title `Achievement unlocked: First Merge` and description `Merge two tiles to create a 4.` (final period present). `CaptureTool bannerbounds` (`dotnet-b03c1c`) reports the title at `minX=124 maxX=358 minY=155 maxY=167` inside the title band `151..169`, and the description at `minX=125 maxX=278 minY=174 maxY=184` inside the description band `170..193`; the banner is `(110, 150, 480, 44)`. Captured 289 ms after the 4th `Left`. Matches Oracle seed 93 `STEP 4` (`merges=1,0=4`, `spawn=3,1=2`, `unlocked=First Merge`). The banner overlays the top edge of the board by design. 22,605 bytes, SHA-256 `7cb15966b5c09bf053e7800c9ff43b1f0c57afeb0d6e91449eeda25af98dd477`. | Launch with `THE2048_SEED=93`; keys `Right` (move 1), `Left` (move 2), `Left` (move 3), `Left` (move 4, unlocks `First Merge`; captured 289 ms after this key). | 2026-12-23 (00:46:56 UTC) |
-| `05-game-over.png` | Game over on launch `win_000011` (`obs_000041`, process `dotnet-bbb0aa`): dim overlay over the still-visible board `2,8,4,2/4,2,8,4/2,8,2,8/4,2,4,2` with `Game Over`, `Final score: 116`, `Press R to restart · Esc to quit`; HUD `Score` 116, `Best` 340, `Streak 3/3, score x4`, footer still visible; no toast. Matches Oracle seed 780 `STEP 29` (`moves=28`, `gameOver=True`, `score=116`, `best=340`). 18,343 bytes, SHA-256 `29ad879a8af83401009e8bd171f1dc9b96385228f915eca28334660ad919b6e6`. | Launch with `THE2048_SEED=780`; keys from launch in order: `Left Left Down Down R Up Down Down Down Up Down Down Down Down Up Down Down Down Down Up Down Down Up Down Left Down Down Left Left` (28 legal moves; `R` was ignored during play by both the oracle prediction and the observed board). Captured after a 12 s wait for the achievement toast queue to drain. | 2026-12-23 (00:50:06 UTC) |
+| `01-first-light.png` | First light of launch `win_000026` (`dotnet-7186c3`): 4x4 board with the 2 starting tiles, both value `2` (board `0,0,0,0/2,0,0,0/0,0,0,0/2,0,0,0`); HUD title `Favur 2048`, `Score` 0, `Best` 340, `Streak Fever` / `Streak 0/3, score x1`; footer `Arrows: move · U/Ctrl+Z: undo · Esc: quit`; no toast and no game-over overlay. Matches Oracle seed 93 `START`. Tile pixel `(115,330)` = `#FFEEE4DA` (`capturetool-387622`). 21,150 bytes, SHA-256 `0f3a0e135fabf4230de08516e226349bf3811d762660895615eea55c4802de43`. | Launch with `THE2048_SEED=93`; no keys sent; captured immediately (`capturetool-f08279`). | 2026-12-23 (06:41:28 UTC) |
+| `02-tiles-after-moves.png` | Settled state after three legal moves on launch `win_000026`: board `2,0,0,0/2,0,0,2/2,0,0,0/2,0,0,0` (5 tiles), `Score` 0, `Best` 340, `Streak 0/3, score x1`, no toast, no overlay. Matches Oracle seed 93 `STEP 3` (`moves=3`, `spawn=1,3=2`). Captured after the 700 ms settle wait; tile pixel `(115,330)` = `#FFEEE4DA` (`capturetool-79b655`, full-size settled tile, not mid-animation). 22,141 bytes, SHA-256 `44611622bfec01df21fb4fa9b6ff6c7a86054b079645f76437efe6ca0b68379b`. | Launch with `THE2048_SEED=93`; keys `Right`, `Left`, `Left` (`capturetool-ba795d`); waited 700 ms (`capturetool-1e1333`); captured (`capturetool-0b4f33`). | 2026-12-23 (06:41:49 UTC) |
+| `03-merge-feedback.png` | Merge feedback during the merge on move 5 (`capturetool-15dfe4`, 148 ms after `Down`): board `0,0,0,0/2,0,0,2/4,0,0,0/4,2,0,0`, `Score` 12, `Best` 340, `Streak 2/3, score x3`. The merged tile at row 4, column 1 (1-based) shows value `4` with the accent pulse outline and a particle burst around it, and a `+8` score-delta pop is drawn below the Score box. No toast, no game-over overlay. Matches Oracle seed 93 `STEP 5` (`merges=3,0=4`, `spawn=1,3=2`). Pixel `(575,686)` = `#FF1E1B18` (`capturetool-db16d7`), i.e. no toast. 22,681 bytes, SHA-256 `ed22e5557d85db6b7a69fb1f2b0f8e2e3b66bbe808bd0f65881d1b6278dc98fa`. | Launch with `THE2048_SEED=93`; keys `Right`, `Left`, `Left`, `Left` (move 4), then after the toast fully faded (>= 3200 ms) `Down` (move 5, merge at row 4 column 1; captured 148 ms after this key). | 2026-12-23 (06:42:40 UTC) |
+| `04-achievement-toast.png` | Full-opacity achievement toast on launch `win_000026` (`capturetool-a19098`, 282 ms after the 4th `Left`): board `2,0,0,0/4,0,0,0/2,0,0,0/2,2,0,0`, `Score` 4, `Best` 340, `Streak 1/3, score x2`. Both toast lines are complete and unclipped: title `Achievement unlocked: First Merge` and description `Merge two tiles to create a 4.` (final period present). The banner is at `(110, 648, 480, 44)` (y 648..692) and does not intersect the board `(110, 150, 480, 480)`; it uses `TilePalette.ToastBackground` `#B3243C` (6.03:1 with `#F9F6F2`), pixel `(575,686)` = `#FFB3243C` (`capturetool-9c3059`); the old sample pixel `(575,188)` is `#FF3A342E` (`capturetool-cf1823`). `BannerBounds` (`bannerbounds-a80866`) reports the title at `minX=124 maxX=358 minY=653 maxY=665` inside the title band `649..667`, and the description at `minX=125 maxX=278 minY=672 maxY=682` inside the description band `668..686`. Matches Oracle seed 93 `STEP 4` (`merges=1,0=4`, `spawn=3,1=2`, `unlocked=First Merge`). 23,746 bytes, SHA-256 `f69b56599cf8c9581cc93e454f464f26b1156ed8759d18d8546ea40ff35c4348`. | Launch with `THE2048_SEED=93`; keys `Right` (move 1), `Left` (move 2), `Left` (move 3), `Left` (move 4, unlocks `First Merge`; captured 282 ms after this key). | 2026-12-23 (06:42:21 UTC) |
+| `05-game-over.png` | Game over on launch `win_000027` (`dotnet-ff377e`, `capturetool-4792b5`): dim overlay over the still-visible board `2,8,4,2/4,2,8,4/2,8,2,8/4,2,4,2` with `Game Over`, `Final score: 116`, `Press R to restart · Esc to quit`; HUD `Score` 116, `Best` 340, `Streak 3/3, score x4`, footer still visible; no toast. Matches Oracle seed 780 `STEP 29` (`moves=28`, `gameOver=True`, `score=116`, `best=340`). 27,831 bytes, SHA-256 `8a7b42edb84582df5594e66cc9e4d79430896a3b5de968eabe070b5deac6f7d8`. | Launch with `THE2048_SEED=780`; 29 tokens from launch in order: `Left Left Down Down R Up Down Down Down Up Down Down Down Down Up Down Down Down Down Up Down Down Up Down Down Left Down Down Left Left` (`R` was ignored during play, 28 legal moves; `capturetool-84ed48`); waited 12,000 ms for the achievement toast queue to drain (`capturetool-09145f`); captured (`capturetool-4792b5`); closed with Escape. | 2026-12-23 (06:44:06 UTC) |
 
 ## Full key sequences from launch
 
-1. `01-first-light.png` — launch with `THE2048_SEED=93`; no keys.
-2. `02-tiles-after-moves.png` — launch with `THE2048_SEED=93`; `U`, `Ctrl+Z`, `Left` (illegal), `Right`, `Left`, `Left`; settle ≥ 600 ms (700 ms wait was issued) then capture.
-3. `03-merge-feedback.png` — launch with `THE2048_SEED=93`; `Right`, `Left`, `Left`, `Left`, `Down` (captured 123 ms after `Down`).
-4. `04-achievement-toast.png` — launch with `THE2048_SEED=93`; `Right`, `Left`, `Left`, `Left` (captured 289 ms after the 4th key).
-5. `05-game-over.png` — launch with `THE2048_SEED=780`; `Left`, `Left`, `Down`, `Down`, `R` (ignored during play), `Up`, `Down`, `Down`, `Down`, `Up`, `Down`, `Down`, `Down`, `Down`, `Up`, `Down`, `Down`, `Down`, `Down`, `Up`, `Down`, `Down`, `Up`, `Down`, `Left`, `Down`, `Down`, `Left`, `Left`.
-6. Toast-timing run (`dotnet-0571d2`, seed 93) — launch with `THE2048_SEED=93`; `Right`, `Left`, `Left`, then `CaptureTool timeline` sent the 4th `Left` and captured at the four measured delays below.
-7. Undo run (`dotnet-71fb53`, seed 93) — launch with `THE2048_SEED=93`; `Right`, `Left`, `Left`, `Left`, then `CaptureTool undodemo` sent `Down`, `U`, `Down`, `Ctrl+Z`, `Escape`.
+1. `01-first-light.png` — launch with `THE2048_SEED=93` (`dotnet-7186c3`, `win_000026`); no keys.
+2. `02-tiles-after-moves.png` — same launch; `Right`, `Left`, `Left` (`capturetool-ba795d`); waited 700 ms (`capturetool-1e1333`), then captured (`capturetool-0b4f33`).
+3. `04-achievement-toast.png` — same launch; `Left` (4th move), captured 282 ms later (`capturetool-a19098`).
+4. `03-merge-feedback.png` — same launch; after the toast had fully faded (>= 3200 ms), `Down` (5th move), captured 148 ms later (`capturetool-15dfe4`).
+5. `05-game-over.png` — launch with `THE2048_SEED=780` (`dotnet-ff377e`, `win_000027`); 29 tokens in order: `Left`, `Left`, `Down`, `Down`, `R` (ignored during play), `Up`, `Down`, `Down`, `Down`, `Up`, `Down`, `Down`, `Down`, `Down`, `Up`, `Down`, `Down`, `Down`, `Down`, `Up`, `Down`, `Down`, `Up`, `Down`, `Left`, `Down`, `Down`, `Left`, `Left` (`capturetool-84ed48`); waited 12,000 ms (`capturetool-09145f`); captured (`capturetool-4792b5`); closed with Escape.
+6. Earlier-round timeline and undo runs (pre-remediation toast position) are superseded by the captures above; their raw transcripts remain under `tmp/sprint3_task7/` and are not used for the post-remediation measurements.
 
 ## Illegal move and empty-history undo (no change, no feedback)
 
@@ -108,32 +108,30 @@ CaptureTool; each capture was then compared against `visual-proof/01-first-light
 
 No board change and no animation/feedback were observed in any of the three captures.
 
-## Live toast timing (QAC-3.24)
+## Toast placement and full-opacity capture
 
-Command (one process; sends the unlocking 4th `Left` and captures at 250, 2000, 2650 and 3300 ms):
-
-```
-dotnet run --project tmp/sprint3_task7/CaptureTool/CaptureTool.csproj -- timeline tmp/sprint3_task7/round2/timeline2 Left 250
-```
-
-Captured stdout verbatim (`process_results_id: dotnet-0571d2`, exit code 0):
+The post-remediation `04-achievement-toast.png` was captured 282 ms after the 4th `Left`, with the
+toast at full opacity (`capturetool-a19098`, exit code 0):
 
 ```
-SENT Left | sentUtc=2026-12-23T00:46:56.3027906Z
-CAPTURE label=first | targetElapsedMs=250 | elapsedMs=289 | utc=2026-12-23T00:46:56.5920180Z | path=C:\Runs\actual-2048-subq\tmp\sprint3_task7\round2\timeline2\timeline-first.png | width=700 | height=800 | pixel575_188=#FFE94560 | sha256=7cb15966b5c09bf053e7800c9ff43b1f0c57afeb0d6e91449eeda25af98dd477
-CAPTURE label=at-2000 | targetElapsedMs=2000 | elapsedMs=2032 | utc=2026-12-23T00:46:58.3354688Z | path=C:\Runs\actual-2048-subq\tmp\sprint3_task7\round2\timeline2\timeline-at-2000.png | width=700 | height=800 | pixel575_188=#FFE94560 | sha256=6b9830169ebad9d6112dd9da284efc1b8dfc63277c51197273b638b18d53999f
-CAPTURE label=at-2650 | targetElapsedMs=2650 | elapsedMs=2682 | utc=2026-12-23T00:46:58.9853592Z | path=C:\Runs\actual-2048-subq\tmp\sprint3_task7\round2\timeline2\timeline-at-2650.png | width=700 | height=800 | pixel575_188=#FFA13E4B | sha256=eda4be84d862a053f8f11fda81b0b162fe9e1a27921e0a4f18c5afd45540d6b9
-CAPTURE label=at-3300 | targetElapsedMs=3300 | elapsedMs=3332 | utc=2026-12-23T00:46:59.6350652Z | path=C:\Runs\actual-2048-subq\tmp\sprint3_task7\round2\timeline2\timeline-at-3300.png | width=700 | height=800 | pixel575_188=#FF3A342E | sha256=0defc2fe827c4cf2067c99734ec319a2b1c5af7092e69ff99b7f129faa64ad59
+SENT Left | sentUtc=2026-12-23T06:42:20.8824248Z | delayMs=210 | elapsedBeforeCaptureMs=282 | elapsedTotalMs=303 | capturedUtc=2026-12-23T06:42:21.1861120Z | path=visual-proof/04-achievement-toast.png | width=700 | height=800 | sha256=f69b56599cf8c9581cc93e454f464f26b1156ed8759d18d8546ea40ff35c4348
 ```
 
 Interpretation:
 
-- At `elapsedMs=289` and `elapsedMs=2032`, pixel (575,188) is the full-opacity toast accent `#FFE94560`.
-- At `elapsedMs=2682`, pixel (575,188) is `#FFA13E4B`, a partially faded banner.
-- At `elapsedMs=3332`, pixel (575,188) is exactly `#FF3A342E` (the empty-cell color): the toast is
-  completely gone. The `HandleTimerTick` fix (`wasAnimating || _animation.IsAnimating`) repaints on the
-  tick that ends the animation, so no residual toast frame remains.
-- `analyze_image` on `04-achievement-toast.png` (= `timeline-first.png`) reads the complete title
+- The banner occupies `(110, 648, 480, 44)` (y 648..692) and does not intersect the board
+  `(110, 150, 480, 480)` (y 150..630) or the footer `(30, 710, 640, 60)`.
+- Pixel `(575, 686)` is `#FFB3243C` (`TilePalette.ToastBackground`, `capturetool-9c3059`), while the old
+  sample pixel `(575, 188)` is now `#FF3A342E` (empty board cell, `capturetool-cf1823`), confirming the
+  board is not covered.
+- `BannerBounds` (`process_results_id: bannerbounds-a80866`, exit code 0) reports:
+  `BOUNDS label=title | scanX=120..584 | scanY=649..667 | nonBannerPixels=874 | minX=124 | maxX=358 | minY=653 | maxY=665`
+  and
+  `BOUNDS label=description | scanX=120..584 | scanY=668..686 | nonBannerPixels=324 | minX=125 | maxX=278 | minY=672 | maxY=682`.
+- `AnimationState` constants are `ToastDurationMs = 2500` and `ToastFadeMs = 300`
+  (`src/The2048.App/AnimationState.cs:98,101`); the fade timing itself was not re-sampled in this
+  remediation (the earlier pre-remediation timeline sampled the old layout and is superseded).
+- `analyze_image` on `04-achievement-toast.png` reads the complete title
   `Achievement unlocked: First Merge` and description `Merge two tiles to create a 4.` with no clipping.
 
 ## Live undo after scoring moves (QAC-3.23)
@@ -171,10 +169,13 @@ Observed states (`analyze_image` on each retained PNG):
 
 ## Game over, restart and quit (QAC-3.25)
 
-Launch `win_000011` with `THE2048_SEED=780` and the 29-token sequence above reached the oracle's game-over
-state (`STEP 29`: board `2,8,4,2/4,2,8,4/2,8,2,8/4,2,4,2`, `score=116`, `best=340`, `moves=28`,
-`gameOver=True`). `05-game-over.png` (`obs_000041`) shows the three overlay lines over the still-visible board:
-`Game Over`, `Final score: 116`, `Press R to restart · Esc to quit`.
+Launch `win_000027` (`dotnet-ff377e`) with `THE2048_SEED=780` and the 29-token sequence above reached the
+oracle's game-over state (`STEP 29`: board `2,8,4,2/4,2,8,4/2,8,2,8/4,2,4,2`, `score=116`, `best=340`,
+`moves=28`, `gameOver=True`). `05-game-over.png` (`capturetool-4792b5`) shows the three overlay lines over
+the still-visible board: `Game Over`, `Final score: 116`, `Press R to restart · Esc to quit`. The window was
+closed with `window_control(action="press", key="Escape")` and launch `dotnet-ff377e` exited with code 0 and
+empty stdout/stderr. The arrow/R checks below were captured in the earlier round; input handling was not
+changed by this remediation.
 
 - **Arrow keys ignored at game over**: `Left Right Up Down` were sent (`dotnet-7a0bc9`), then
   `window_observe` wrote `tmp/sprint3_task7/round2/gameover-after-arrows.png` (`obs_000042`).
@@ -228,42 +229,63 @@ state (`STEP 29`: board `2,8,4,2/4,2,8,4/2,8,2,8/4,2,4,2`, `score=116`, `best=34
 
 ## Build, tests and source changes
 
-- `dotnet build The2048.sln --configuration Release` (`process_results_id: dotnet-532b06`, exit code 0):
+- `dotnet build The2048.sln --configuration Release` (`process_results_id: dotnet-6dc9a4`, exit code 0):
   `Build succeeded.` / `0 Warning(s)` / `0 Error(s)`.
-- `dotnet test The2048.sln --configuration Release` (`process_results_id: dotnet-fabf83`, exit code 0):
-  `Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287, Duration: 195 ms - The2048.Core.Tests.dll (net10.0)`.
+- `dotnet test The2048.sln --configuration Release` (`process_results_id: dotnet-c6be16`, exit code 0):
+  `Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287, Duration: 130 ms - The2048.Core.Tests.dll (net10.0)`
+  and
+  `Passed!  - Failed:     0, Passed:    87, Skipped:     0, Total:    87, Duration: 176 ms - The2048.App.Tests.dll (net10.0)`.
 - **Product source changes in this repair**:
-  - `src/The2048.App/Renderer.cs`: added private `CreateFont(FontFamily family, float sizeInPixels, FontStyle style)`
-    returning `new Font(family, sizeInPixels, style, GraphicsUnit.Pixel)` and replaced all 10 `new Font(...)`
-    constructions (HUD title, twist name, twist status, stat label, stat value, tile value, toast title,
-    toast description, game-over title, final score, game-over hint, footer). Added an XML remark that all
-    font sizes are device pixels (ADR-009).
-  - `src/The2048.App/GameWindow.cs` `HandleTimerTick`: captures `bool wasAnimating = _animation.IsAnimating;`
-    before `_animation.Update(elapsedMs);` and calls `Invalidate()` when `wasAnimating || _animation.IsAnimating`,
-    so the tick that ends the last animation repaints the final frame. Updated the XML doc accordingly.
-- **Final toast layout constants** (unchanged from before the fix; the pixel-unit change alone made the text
-  fit): `ToastX = 110`, `ToastY = 150`, `ToastWidth = 480`, `ToastHeight = 44`, `ToastTextX = 122`,
-  `ToastTitleY = 151`, `ToastDescriptionY = 170`, `ToastTextWidth = 456`, `ToastLineHeight = 18`,
-  `ToastTitleFontSize = 14.0f`, `ToastDescriptionFontSize = 12.0f`. `bannerbounds` (`dotnet-b03c1c`) on the
-  new `04` reports title `minX=124 maxX=358 minY=155 maxY=167` and description `minX=125 maxX=278 minY=174
-  maxY=184`, both inside their bands and with no pixel on the bottom edge of either layout rectangle.
+  - `src/The2048.App/GlobalExceptionHandler.cs` (new): process-wide WinForms/CLR exception handler
+    (`Install`, `Uninstall`, `Report` with an `Interlocked.CompareExchange` single-report guard,
+    `OnThreadException`, `OnUnhandledException`; `FatalErrorPrefix = "[error] Unexpected fatal error: "`,
+    `FatalExitCode = 2`).
+  - `src/The2048.App/Program.cs`: installs `GlobalExceptionHandler` before creating the window; GUI
+    initialization failure exits 1 with `[error] Failed to initialize the GUI: <message>`; exceptions escaping
+    `Application.Run` are reported via the handler and exit 2; normal close exits 0.
+  - `src/The2048.App/GameWindow.cs`: snapshots `_state.Board.Grid` before `_state.Move(...)` and calls the
+    3-argument `_animation.BeginMove(_state.LastMoveResult!, previousGrid, command.Direction)` only on a legal
+    move.
+  - `src/The2048.App/Renderer.cs`: toast moved to `(110, 648, 480, 44)`; nine public static readonly geometry
+    fields (with XML doc comments); directional slide, merge pulse, spawn-in, score-delta pop in `AccentAlt`,
+    particle alpha/drift and value scaling; banner uses `TilePalette.ToastBackground`; ten draw stages.
+  - `src/The2048.App/AnimationState.cs`: `TileMotion` record struct, extended `Particle` (alpha, drift
+    velocity), `BeginMove(MoveResult, int[,]?, Direction)`, eased progress properties, value-scaled
+    deterministic particles, `EaseOutCubic`, extended `Update`/`Clear`/`IsAnimating`.
+  - `src/The2048.App/TilePalette.cs`: added `TextInk` (`#241F1B`) and `ToastBackground` (`#B3243C`);
+    `ForTileText` returns `TextDark` for 2/4, `TextInk` for 8..2048 and `TextLight` otherwise; classic tile
+    fills unchanged.
+  - `tests/The2048.App.Tests` (new project) and `The2048.sln`: xUnit test project (`net10.0-windows`) with
+    contrast, geometry, animation, renderer pixel, exception-handler and GameWindow wiring tests.
+- **Final toast layout constants**: `ToastX = 110`, `ToastY = 648`, `ToastWidth = 480`, `ToastHeight = 44`,
+  `ToastTextX = 122`, `ToastTitleY = 649`, `ToastDescriptionY = 668`, `ToastTextWidth = 456`,
+  `ToastLineHeight = 18`, `ToastTitleFontSize = 14.0f`, `ToastDescriptionFontSize = 12.0f`. `BannerBounds`
+  (`bannerbounds-a80866`) on the new `04` reports title `minX=124 maxX=358 minY=653 maxY=665` (inside band
+  649..667) and description `minX=125 maxX=278 minY=672 maxY=682` (inside band 668..686).
+- **Palette / contrast summary**: tile numerals use `TextInk #241F1B` for 8..2048, `TextDark #776E65` for
+  2/4 and `TextLight #F9F6F2` for fallback values; HUD and toast text use `HudText #F9F6F2`; the toast
+  banner uses `ToastBackground #B3243C` (6.03:1 against `HudText`). `Accent #E94560` remains only for the
+  merge outline and merge particles; `AccentAlt #F2B179` is the score-delta pop color.
 
 ## Measured timings and limitations
 
-- Toast capture/timing: see the verbatim `timeline2` stdout above. `AnimationState` constants are
-  `ToastDurationMs = 2500` and `ToastFadeMs = 300` (`src/The2048.App/AnimationState.cs:48,51`).
-  Full opacity at 289 ms and 2032 ms (`#FFE94560`), fading at 2682 ms (`#FFA13E4B`), and completely cleared
-  at 3332 ms (`#FF3A342E`).
-- Merge feedback (`03`): `CaptureTool sendkeycapture Down 60 visual-proof/03-merge-feedback.png`
-  (`process_results_id: dotnet-546543`, exit code 0) captured 123 ms after the key:
+- **Toast**: `04-achievement-toast.png` was captured 282 ms after the 4th `Left` (`capturetool-a19098`):
+  pixel `(575, 686)` = `#FFB3243C` (`capturetool-9c3059`), pixel `(575, 188)` = `#FF3A342E`
+  (`capturetool-cf1823`). `AnimationState` constants are `ToastDurationMs = 2500` and `ToastFadeMs = 300`
+  (`src/The2048.App/AnimationState.cs:98,101`); the fade timing itself was not re-sampled in this remediation.
+- **Merge feedback (`03`)**: `CaptureTool sendkeycapture Down 90 visual-proof/03-merge-feedback.png`
+  (`process_results_id: capturetool-15dfe4`, exit code 0) captured 148 ms after the key:
   ```
-  SENT Down | sentUtc=2026-12-23T00:47:13.0178078Z | delayMs=60 | elapsedBeforeCaptureMs=123 | elapsedTotalMs=161 | capturedUtc=2026-12-23T00:47:13.1793647Z | path=visual-proof/03-merge-feedback.png | width=700 | height=800 | sha256=376aa4032370afaca59c43627caa20f2999c7422eea218df3d75c1b1c8da3a00
+  SENT Down | sentUtc=2026-12-23T06:42:40.4197867Z | delayMs=90 | elapsedBeforeCaptureMs=148 | elapsedTotalMs=182 | capturedUtc=2026-12-23T06:42:40.6024174Z | path=visual-proof/03-merge-feedback.png | width=700 | height=800 | sha256=ed22e5557d85db6b7a69fb1f2b0f8e2e3b66bbe808bd0f65881d1b6278dc98fa
   ```
-  `AnimationState` constants are `MoveAnimationMs = 120`, `MergePulseMs = 180`, `ParticleLifetimeMs = 400`.
-- `not covered by the Core test suite`: `AnimationState` lives only in `src/The2048.App/AnimationState.cs`;
-  `tests/The2048.Core.Tests/The2048.Core.Tests.csproj` references only `The2048.Core`, so it cannot exercise
-  `ToastDurationMs`, `ToastFadeMs` or the repaint-on-rest change. The App toast timing and repaint are verified
-  by the live sampling above, not by unit tests.
+  `AnimationState` constants are `MoveAnimationMs = 120`, `MergePulseMs = 180`, `SpawnAnimationMs = 120`,
+  `ScorePopMs = 400` and `ParticleLifetimeMs = 400`. Pixel `(575, 686)` is `#FF1E1B18`
+  (`capturetool-db16d7`), i.e. no toast is drawn.
+- **`not covered by the Core test suite`**: `AnimationState` lives only in
+  `src/The2048.App/AnimationState.cs`; App behavior is now covered by `tests/The2048.App.Tests` (WCAG
+  contrast, toast/renderer geometry, the animation data contract, renderer pixels, the global exception
+  handler, the STA timer integration test and `GameWindow` wiring). Live window captures remain manual visual
+  verification.
 - **Game-over overlay** is drawn with a translucent `TilePalette.OverlayDim` fill, so the still-visible board
   remains readable beneath the overlay text by design; `analyze_image` reports the three overlay lines with no
   clipping or box overflow.
@@ -271,14 +293,11 @@ state (`STEP 29`: board `2,8,4,2/4,2,8,4/2,8,2,8/4,2,4,2`, `score=116`, `best=34
   the harness at the 120 s runtime limit (`MAX_RUNTIME_EXCEEDED`, `process_killed: true`,
   `termination_outcome: killed_by_harness`, recorded `exit_code` 0); its launch process `dotnet-6d5dd0` exited
   with code 0. It is superseded by the fresh undo run `dotnet-71fb53` above.
-- **Multiple launches**: launch `win_000009` (`dotnet-7d679d`) produced 01, 02, 03, 04 and the toast timeline,
-  and exited 0 on Escape; launch `win_000010` (`dotnet-bb129c`) produced the undo demo and exited 0 on Escape;
-  launch `win_000011` (`dotnet-bbb0aa`) produced 05, the game-over checks and the restart capture, and exited 0
-  on Escape; launch `win_000012` (`dotnet-c19b30`) confirmed the relaunched `Best` 340, confirmed `R` is ignored
-  during play, held its 700x800 client area under a maximize request, and exited 0 on Escape. All four launch
-  processes exited with code 0 and empty stdout/stderr.
-- **HUD values**: `Score` updated live across the runs (`0` → `4` → `12` → `116`). `Best` displayed the
-  persisted high score `340` throughout; no run in this round exceeded 340, so the live Best-increment
-  display was not re-observed here (the Core score/high-score tests cover the update logic).
-- **Not modified**: `visual-proof/spike-gui.png` is untouched (7,637 bytes, mtime 2026-12-22T00:47:24Z),
-  nothing under `tests/` was modified, and nothing was committed (assignment policy `no_commit`).
+- **Multiple launches in this remediation**: launch `dotnet-7186c3` (`win_000026`, seed 93) produced 01, 02,
+  04 and 03 and exited 0 on Escape; launch `dotnet-ff377e` (`win_000027`, seed 780) produced 05 and exited 0
+  on Escape. Both stdout/stderr were empty.
+- **HUD values**: `Score` progressed `0` (`01`, `02`) → `4` (`04`) → `12` (`03`) → `116` (`05`); `Best`
+  displayed the persisted high score `340` throughout.
+- **Not modified**: `visual-proof/spike-gui.png` is untouched (7,637 bytes, mtime 2026-12-22T00:47:24Z);
+  the only test change is the five-assertion repair in `tests/The2048.App.Tests/AnimationStateTests.cs`;
+  nothing was committed (assignment policy `no_commit`).

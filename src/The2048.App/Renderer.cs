@@ -11,8 +11,9 @@ namespace The2048.App;
 /// The renderer is stateless and strictly read-only: it never mutates game state or animation state.
 /// </summary>
 /// <remarks>
-/// The nine draw stages are drawn in a fixed order: background, HUD, board frame, empty cells, non-zero
-/// tiles with the move/merge transform, merge particles, achievement toast, game-over overlay and footer.
+/// The ten draw stages are drawn in a fixed order: background, HUD, board frame, empty cells, non-zero
+/// tiles with the slide/merge-pulse/spawn-in feedback, merge particles, score-delta pop, achievement
+/// toast, game-over overlay and footer.
 /// Every GDI+ object created for a frame is disposed before <see cref="Render"/> returns.
 /// All font sizes are device pixels (<see cref="GraphicsUnit.Pixel"/>), matching the fixed device-pixel
 /// layout constants (ADR-009); text does not scale with the monitor DPI.
@@ -23,6 +24,8 @@ public sealed class Renderer
 
     private const int HudX = 30;
     private const int HudY = 24;
+    private const int HudWidth = 640;
+    private const int HudHeight = 110;
 
     private const int BoardX = 110;
     private const int BoardY = 150;
@@ -50,13 +53,13 @@ public sealed class Renderer
     private const int TwistStatusY = 112;
 
     private const int ToastX = 110;
-    private const int ToastY = 150;
+    private const int ToastY = 648;
     private const int ToastWidth = 480;
     private const int ToastHeight = 44;
     private const float ToastCornerRadius = 8.0f;
     private const int ToastTextX = 122;
-    private const int ToastTitleY = 151;
-    private const int ToastDescriptionY = 170;
+    private const int ToastTitleY = 649;
+    private const int ToastDescriptionY = 668;
     private const int ToastTextWidth = 456;
     private const int ToastLineHeight = 18;
 
@@ -92,12 +95,41 @@ public sealed class Renderer
     private const float GameOverHintFontSize = 14.0f;
     private const float FooterFontSize = 12.0f;
 
-    private const double MoveMinScale = 0.94;
-    private const double MoveScaleRange = 0.06;
+    private const double SpawnMinScale = 0.6;
+    private const double SpawnScaleRange = 0.4;
     private const double MergeMaxScale = 1.08;
     private const double MergePulseScaleRange = 0.08;
     private const float MergeOutlinePenWidth = 3.0f;
     private const double MergeOutlineMaxAlpha = 255.0;
+
+    private const int ScoreDeltaPopX = ScoreBoxX;
+    private const int ScoreDeltaPopWidth = ScoreBoxWidth;
+    private const int ScoreDeltaPopStartY = StatBoxY + StatBoxHeight + 16;
+    private const int ScoreDeltaPopRise = 12;
+    private const int ScoreDeltaPopHeight = 24;
+    private const float ScoreDeltaPopFontSize = 18.0f;
+    private const string ScoreDeltaPrefix = "+";
+
+    // Public geometry mirrors the private layout constants so tests can assert region
+    // non-intersection and band containment against the same single source of truth.
+    /// <summary>HUD region of the 700x800 client area: (30, 24, 640, 110).</summary>
+    public static readonly Rectangle HudBounds = new(HudX, HudY, HudWidth, HudHeight);
+    /// <summary>Board region of the 700x800 client area: (110, 150, 480, 480).</summary>
+    public static readonly Rectangle BoardBounds = new(BoardX, BoardY, BoardWidth, BoardHeight);
+    /// <summary>Game-over overlay region of the 700x800 client area: (110, 150, 480, 480).</summary>
+    public static readonly Rectangle GameOverOverlayBounds = new(OverlayX, OverlayY, OverlayWidth, OverlayHeight);
+    /// <summary>Achievement toast banner region below the board: (110, 648, 480, 44).</summary>
+    public static readonly Rectangle ToastBounds = new(ToastX, ToastY, ToastWidth, ToastHeight);
+    /// <summary>Achievement toast title text band inside the banner: (122, 649, 456, 18).</summary>
+    public static readonly Rectangle ToastTitleBounds = new(ToastTextX, ToastTitleY, ToastTextWidth, ToastLineHeight);
+    /// <summary>Achievement toast description text band inside the banner: (122, 668, 456, 18).</summary>
+    public static readonly Rectangle ToastDescriptionBounds = new(ToastTextX, ToastDescriptionY, ToastTextWidth, ToastLineHeight);
+    /// <summary>Footer controls-hint region of the 700x800 client area: (30, 710, 640, 60).</summary>
+    public static readonly Rectangle FooterBounds = new(FooterX, FooterY, FooterWidth, FooterHeight);
+    /// <summary>Score stat box region in the HUD: (360, 24, 145, 56).</summary>
+    public static readonly Rectangle ScoreBoxBounds = new(ScoreBoxX, StatBoxY, ScoreBoxWidth, StatBoxHeight);
+    /// <summary>Best-score stat box region in the HUD: (520, 24, 150, 56).</summary>
+    public static readonly Rectangle BestBoxBounds = new(BestBoxX, StatBoxY, BestBoxWidth, StatBoxHeight);
 
     private const string TitleText = "Favur 2048";
     private const string ScoreLabel = "Score";
@@ -126,7 +158,6 @@ public sealed class Renderer
         graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
         FontFamily family = SystemFonts.DefaultFont.FontFamily;
-        double moveProgress = Clamp01(animation.MoveProgress);
         double toastOpacity = Clamp01(animation.ToastOpacity);
 
         // Stage 1: background fills the whole client surface.
@@ -156,7 +187,7 @@ public sealed class Renderer
             }
         }
 
-        // Stage 5: non-zero tiles with palette colors, text and the move/merge transform.
+        // Stage 5: non-zero tiles with palette colors, text and slide/merge/spawn feedback.
         for (int row = 0; row < GridSize; row++)
         {
             for (int col = 0; col < GridSize; col++)
@@ -167,26 +198,29 @@ public sealed class Renderer
                     continue;
                 }
 
-                DrawTile(graphics, animation, row, col, value, moveProgress, family);
+                DrawTile(graphics, animation, row, col, value, family);
             }
         }
 
         // Stage 6: merge particles.
         DrawParticles(graphics, animation);
 
-        // Stage 7: achievement toast.
+        // Stage 7: score-delta pop near the Score box.
+        DrawScoreDeltaPop(graphics, animation, family);
+
+        // Stage 8: achievement toast (below the board, clear of the game-over overlay).
         if (animation.ActiveToastName is not null)
         {
             DrawToast(graphics, animation, toastOpacity, family);
         }
 
-        // Stage 8: game-over overlay.
+        // Stage 9: game-over overlay.
         if (state.IsGameOver)
         {
             DrawGameOverOverlay(graphics, state, family);
         }
 
-        // Stage 9: footer controls hint.
+        // Stage 10: footer controls hint.
         DrawFooter(graphics, family);
     }
 
@@ -282,15 +316,15 @@ public sealed class Renderer
     /// <summary>
     /// Draws one non-zero tile: its rounded background from <see cref="TilePalette.ForTile"/>,
     /// the merge-pulse outline when the tile is a merge target, and its centered value text from
-    /// <see cref="TilePalette.ForTileText"/>. The move/merge transform is driven only by
-    /// <paramref name="moveProgress"/> and <see cref="AnimationState.ActiveMerges"/>.
+    /// <see cref="TilePalette.ForTileText"/>. The tile center slides from its source cell to its
+    /// destination cell using the eased move progress; merged tiles pulse from 1.08 to 1.00 and
+    /// spawned tiles scale in from 0.6 to 1.0; stationary and ordinary moving tiles draw at scale 1.0.
     /// </summary>
     /// <param name="graphics">The target drawing surface.</param>
     /// <param name="animation">The animation state read (never mutated).</param>
     /// <param name="row">Board row, 0 through 3.</param>
     /// <param name="col">Board column, 0 through 3.</param>
     /// <param name="value">The non-zero tile value.</param>
-    /// <param name="moveProgress">Move progress clamped to 0.0 through 1.0.</param>
     /// <param name="family">The system font family.</param>
     private static void DrawTile(
         Graphics graphics,
@@ -298,39 +332,43 @@ public sealed class Renderer
         int row,
         int col,
         int value,
-        double moveProgress,
         FontFamily family)
     {
-        float cellLeft = CellLeft(col);
-        float cellTop = CellTop(row);
-        float centerX = cellLeft + (CellSize / 2.0f);
-        float centerY = cellTop + (CellSize / 2.0f);
+        TileMotion? motion = FindMotion(animation.ActiveMotions, row, col);
+        int sourceRow = motion is null ? row : motion.Value.SourceRow;
+        int sourceCol = motion is null ? col : motion.Value.SourceCol;
+        bool isMerged = motion is not null && motion.Value.IsMerged;
+        bool isSpawned = motion is not null && motion.Value.IsSpawned;
 
-        bool isMerged = false;
-        IReadOnlyList<MergeEvent> merges = animation.ActiveMerges;
-        for (int index = 0; index < merges.Count; index++)
+        double easedMove = Clamp01(animation.EasedMoveProgress);
+
+        // Slide: interpolate the tile center from the source cell center to the destination cell center.
+        double sourceCenterX = CellLeft(sourceCol) + (CellSize / 2.0);
+        double sourceCenterY = CellTop(sourceRow) + (CellSize / 2.0);
+        double destCenterX = CellLeft(col) + (CellSize / 2.0);
+        double destCenterY = CellTop(row) + (CellSize / 2.0);
+        double centerX = sourceCenterX + ((destCenterX - sourceCenterX) * easedMove);
+        double centerY = sourceCenterY + ((destCenterY - sourceCenterY) * easedMove);
+
+        // IMPLEMENTATION DECISION: only merged and spawned tiles change scale; stationary and ordinary
+        // moving tiles stay at 1.0 so a tile that does not move is pixel-identical across the slide.
+        // Rationale: removes the old 0.94..1.00 global settle so only the affected tiles animate.
+        double scale = 1.0;
+        if (isMerged)
         {
-            MergeEvent merge = merges[index];
-            if (merge.Row == row && merge.Col == col)
-            {
-                isMerged = true;
-                break;
-            }
+            double easedMerge = Clamp01(animation.EasedMergePulseProgress);
+            scale = MergeMaxScale - (MergePulseScaleRange * easedMerge);
         }
-
-        // IMPLEMENTATION DECISION: the move transform is a settle scale around the cell center rather than
-        // a translation. Rationale: AnimationState exposes no slide direction and only MoveProgress/ActiveMerges;
-        // 0.94..1.00 for ordinary tiles and 1.08..1.00 for merge targets keeps adjacent merged tiles apart
-        // (max non-overlapping scale is (110 + 10) / 110 ~= 1.0909). Alternatives: a directional translation
-        // (rejected — requires state the animation contract does not expose).
-        double scale = isMerged
-            ? MergeMaxScale - (MergePulseScaleRange * moveProgress)
-            : MoveMinScale + (MoveScaleRange * moveProgress);
+        else if (isSpawned)
+        {
+            double easedSpawn = Clamp01(animation.EasedSpawnProgress);
+            scale = SpawnMinScale + (SpawnScaleRange * easedSpawn);
+        }
 
         float drawWidth = (float)(CellSize * scale);
         float drawHeight = (float)(CellSize * scale);
-        float tileX = centerX - (drawWidth / 2.0f);
-        float tileY = centerY - (drawHeight / 2.0f);
+        float tileX = (float)(centerX - (drawWidth / 2.0));
+        float tileY = (float)(centerY - (drawHeight / 2.0));
 
         using (var tileBrush = new SolidBrush(TilePalette.ForTile(value)))
         using (GraphicsPath tilePath = CreateRoundedRectangle(tileX, tileY, drawWidth, drawHeight, CellCornerRadius))
@@ -340,7 +378,8 @@ public sealed class Renderer
 
         if (isMerged)
         {
-            int outlineAlpha = (int)Math.Round(Math.Clamp(MergeOutlineMaxAlpha * (1.0 - moveProgress), 0.0, 255.0));
+            double easedMerge = Clamp01(animation.EasedMergePulseProgress);
+            int outlineAlpha = (int)Math.Round(Math.Clamp(MergeOutlineMaxAlpha * (1.0 - easedMerge), 0.0, 255.0));
             if (outlineAlpha > 0)
             {
                 Color outlineColor = Color.FromArgb(
@@ -367,6 +406,70 @@ public sealed class Renderer
                 new RectangleF(tileX, tileY, drawWidth, drawHeight),
                 centerFormat);
         }
+    }
+
+    /// <summary>
+    /// Finds the first motion whose destination is <paramref name="row"/>, <paramref name="col"/>.
+    /// </summary>
+    /// <param name="motions">The live motions list.</param>
+    /// <param name="row">Destination row, 0 through 3.</param>
+    /// <param name="col">Destination column, 0 through 3.</param>
+    /// <returns>The matching motion, or <see langword="null"/> when none exists.</returns>
+    private static TileMotion? FindMotion(IReadOnlyList<TileMotion> motions, int row, int col)
+    {
+        for (int index = 0; index < motions.Count; index++)
+        {
+            TileMotion motion = motions[index];
+            if (motion.DestinationRow == row && motion.DestinationCol == col)
+            {
+                return motion;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Draws the "+N" score-delta pop near the Score box: it rises 12 px and fades out over the score
+    /// pop duration in <see cref="TilePalette.AccentAlt"/>. Returns immediately when there is no
+    /// positive score delta or the pop has finished.
+    /// </summary>
+    /// <param name="graphics">The target drawing surface.</param>
+    /// <param name="animation">The animation state read (never mutated).</param>
+    /// <param name="family">The system font family.</param>
+    private static void DrawScoreDeltaPop(Graphics graphics, AnimationState animation, FontFamily family)
+    {
+        if (animation.ScoreDelta <= 0)
+        {
+            return;
+        }
+
+        double eased = Clamp01(animation.EasedScorePopProgress);
+        if (eased >= 1.0)
+        {
+            return;
+        }
+
+        int alpha = Math.Clamp((int)Math.Round(255.0 * (1.0 - eased)), 0, 255);
+        if (alpha <= 0)
+        {
+            return;
+        }
+
+        int offsetY = (int)Math.Round(ScoreDeltaPopRise * eased);
+        int rectY = ScoreDeltaPopStartY - offsetY;
+        string text = ScoreDeltaPrefix + animation.ScoreDelta.ToString(CultureInfo.InvariantCulture);
+        Color color = Color.FromArgb(alpha, TilePalette.AccentAlt.R, TilePalette.AccentAlt.G, TilePalette.AccentAlt.B);
+
+        using var font = CreateFont(family, ScoreDeltaPopFontSize, FontStyle.Bold);
+        using var brush = new SolidBrush(color);
+        using StringFormat centerFormat = CreateCenteredStringFormat();
+        graphics.DrawString(
+            text,
+            font,
+            brush,
+            new RectangleF(ScoreDeltaPopX, rectY, ScoreDeltaPopWidth, ScoreDeltaPopHeight),
+            centerFormat);
     }
 
     /// <summary>
@@ -397,7 +500,8 @@ public sealed class Renderer
 
     /// <summary>
     /// Draws every live particle in list order as a filled ellipse centered on the particle position.
-    /// Particles with a non-positive radius are skipped and the RGB channels are clamped to 0 through 255.
+    /// Particles with a non-positive radius or alpha are skipped; alpha and the RGB channels are
+    /// clamped to 0 through 255.
     /// </summary>
     /// <param name="graphics">The target drawing surface.</param>
     /// <param name="animation">The animation state read (never mutated).</param>
@@ -413,10 +517,16 @@ public sealed class Renderer
                 continue;
             }
 
+            int alpha = Math.Clamp(particle.Alpha, 0, 255);
+            if (alpha <= 0)
+            {
+                continue;
+            }
+
             int red = Math.Clamp(particle.Red, 0, 255);
             int green = Math.Clamp(particle.Green, 0, 255);
             int blue = Math.Clamp(particle.Blue, 0, 255);
-            using var particleBrush = new SolidBrush(Color.FromArgb(255, red, green, blue));
+            using var particleBrush = new SolidBrush(Color.FromArgb(alpha, red, green, blue));
             graphics.FillEllipse(
                 particleBrush,
                 particle.X - radius,
@@ -427,7 +537,8 @@ public sealed class Renderer
     }
 
     /// <summary>
-    /// Draws the achievement toast banner at (110, 150, 480, 44) while a toast is active, applying
+    /// Draws the achievement toast banner at (110, 648, 480, 44) — below the board and above the
+    /// footer — while a toast is active, using <see cref="TilePalette.ToastBackground"/> and applying
     /// <paramref name="toastOpacity"/> to both the banner background and the two text lines.
     /// </summary>
     /// <param name="graphics">The target drawing surface.</param>
@@ -451,7 +562,7 @@ public sealed class Renderer
         string description = animation.ActiveToastDescription ?? string.Empty;
         string title = ToastTitlePrefix + name;
 
-        Color bannerColor = Color.FromArgb(alpha, TilePalette.Accent.R, TilePalette.Accent.G, TilePalette.Accent.B);
+        Color bannerColor = Color.FromArgb(alpha, TilePalette.ToastBackground.R, TilePalette.ToastBackground.G, TilePalette.ToastBackground.B);
         using (var bannerBrush = new SolidBrush(bannerColor))
         using (GraphicsPath bannerPath = CreateRoundedRectangle(ToastX, ToastY, ToastWidth, ToastHeight, ToastCornerRadius))
         {

@@ -16,14 +16,17 @@ internal static class Program
     private const string DebugFlagValue = "1";
     private const string SeedEnvironmentVariable = "THE2048_SEED";
     private const string GuiErrorPrefix = "[error] Failed to initialize the GUI: ";
-    private const string FatalErrorPrefix = "[error] Unexpected fatal error: ";
+    private const int GuiInitExitCode = 1;
 
     /// <summary>
-    /// Composes the application graph and runs the WinForms message loop.
+    /// Composes the application graph, installs the global exception handler and runs the WinForms
+    /// message loop.
     /// </summary>
     /// <returns>
-    /// <c>0</c> when the window closes normally, <c>1</c> when GUI initialization fails,
-    /// and <c>2</c> when any other exception escapes the entry point.
+    /// <c>0</c> when the window closes normally, <c>1</c> when GUI initialization fails with
+    /// <c>[error] Failed to initialize the GUI: </c>, and <c>2</c> when an unexpected fatal error
+    /// occurs, including any exception escaping the message loop
+    /// (<c>[error] Unexpected fatal error: </c>).
     /// </returns>
     [STAThread]
     private static int Main()
@@ -43,24 +46,38 @@ internal static class Program
             var renderer = new Renderer();
             var animation = new AnimationState();
             var inputHandler = new InputHandler();
+            var exceptionHandler = new GlobalExceptionHandler(Console.Error, Environment.Exit, debugEnabled);
 
+            // GUI initialization: failures here keep exit code 1 (failure class d).
+            GameWindow window;
             try
             {
                 ApplicationConfiguration.Initialize();
-                var window = new GameWindow(state, renderer, animation, inputHandler);
-                Application.Run(window);
-                return 0;
+                exceptionHandler.Install();
+                window = new GameWindow(state, renderer, animation, inputHandler);
             }
             catch (Exception guiError)
             {
                 ReportError(GuiErrorPrefix, guiError, debugEnabled);
-                return 1;
+                return GuiInitExitCode;
+            }
+
+            // Message loop: exceptions escaping Application.Run are fatal errors, not GUI-init failures.
+            try
+            {
+                Application.Run(window);
+                return 0;
+            }
+            catch (Exception messageLoopError)
+            {
+                exceptionHandler.Report(messageLoopError);
+                return GlobalExceptionHandler.FatalExitCode;
             }
         }
         catch (Exception fatalError)
         {
-            ReportError(FatalErrorPrefix, fatalError, debugEnabled);
-            return 2;
+            ReportError(GlobalExceptionHandler.FatalErrorPrefix, fatalError, debugEnabled);
+            return GlobalExceptionHandler.FatalExitCode;
         }
     }
 

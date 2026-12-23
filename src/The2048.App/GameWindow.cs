@@ -143,10 +143,14 @@ public sealed class GameWindow : Form
         switch (command.Kind)
         {
             case InputCommandKind.Move:
+                // Snapshot the pre-move grid before GameState.Move mutates the board so the animation
+                // pipeline can attribute each destination tile to its source cell. Board.Grid returns a
+                // deep copy, so the snapshot is immune to the subsequent Board.Apply.
+                int[,] previousGrid = _state.Board.Grid;
                 if (_state.Move(command.Direction))
                 {
                     // GameState.Move guarantees LastMoveResult is non-null when it returns true.
-                    _animation.BeginMove(_state.LastMoveResult!);
+                    _animation.BeginMove(_state.LastMoveResult!, previousGrid, command.Direction);
 
                     foreach (string achievementName in _state.LastUnlockedAchievements)
                     {

@@ -10,13 +10,14 @@ a GUI-free core library (`The2048.Core`) and a WinForms desktop application
 no server, no telemetry and no external image, sprite, icon or font asset: every
 graphic is drawn programmatically with GDI+.
 
-The solution `The2048.sln` contains three projects:
+The solution `The2048.sln` contains four projects:
 
 | Path | Target framework | Responsibility |
 |---|---|---|
 | `src/The2048.Core` | `net10.0` | Headless game model: `Board`, `Rules`, `Score`, `History`, `Achievements`, `GameState` and the `ITwist` / `StreakFeverTwist` implementation. It has no WinForms or WPF references. |
-| `src/The2048.App` | `net10.0-windows` | WinForms desktop application (`OutputType` `WinExe`) showing the `Favur 2048` window: input dispatch, GDI+ rendering, animation, HUD and game-over overlay. |
+| `src/The2048.App` | `net10.0-windows` | WinForms desktop application (`OutputType` `WinExe`) showing the `Favur 2048` window: input dispatch, GDI+ rendering, animation, HUD, game-over overlay and global UI-thread error handling (`GlobalExceptionHandler`). |
 | `tests/The2048.Core.Tests` | `net10.0` | xUnit test project that references only `The2048.Core`. |
+| `tests/The2048.App.Tests` | `net10.0-windows` | xUnit test project that references `The2048.App` and `The2048.Core`. Covers tile/toast WCAG contrast, toast/renderer layout, the animation data contract and renderer pixels, the global exception handler, and `GameWindow` wiring. |
 
 The visual-proof captures and their manifest are in `visual-proof/`
 (`01-first-light.png`, `02-tiles-after-moves.png`, `03-merge-feedback.png`,
@@ -27,7 +28,7 @@ The visual-proof captures and their manifest are in `visual-proof/`
 | Item | Value |
 |---|---|
 | Language / runtime | C# on .NET |
-| Target frameworks | `net10.0` (`The2048.Core`, `The2048.Core.Tests`); `net10.0-windows` (`The2048.App`) |
+| Target frameworks | `net10.0` (`The2048.Core`, `The2048.Core.Tests`); `net10.0-windows` (`The2048.App`, `The2048.App.Tests`) |
 | .NET SDK | `10.0.204` (verified installed; `dotnet --version` printed `10.0.204`). The CI workflow uses `10.0.x`. |
 | Operating system | Windows 11 x64 (verification host). The GUI requires Windows (see the next section). |
 | Runtime packages | None for `The2048.Core` and `The2048.App` (no `PackageReference`). |
@@ -50,9 +51,49 @@ decision ADR-002.
   `MaximizeBox = false` and a `WM_WINDOWPOSCHANGING` guard that keeps the outer size
   fixed.
 - `src/The2048.App/Renderer.cs` draws every frame with GDI+ primitives using the system
-  default font family (no font file is loaded) and colors from `TilePalette.cs`.
-- `src/The2048.App/AnimationState.cs` handles move/merge animation, merge particles and
-  the achievement toast queue; `src/The2048.App/InputHandler.cs` maps keys to commands.
+  default font family (no font file is loaded) and colors from `TilePalette.cs`. Its ten
+  draw stages are background, HUD, board frame, empty cells, non-zero tiles, merge
+  particles, score-delta pop, achievement toast, game-over overlay and footer. Feedback is
+  a directional eased slide of each tile from its source cell to its destination cell
+  (ease-out cubic), a merge pulse (scale 1.08 to 1.00 plus a fading accent outline), a
+  spawn-in (scale 0.60 to 1.00) that starts after the slide, a score-delta `"+N"` pop in
+  `TilePalette.AccentAlt` near the Score box that rises and fades over `ScorePopMs`, and
+  particles that fade, drift outward and scale in count, ring radius and size with the
+  merge value. The achievement toast is drawn below the board at `(110, 648, 480, 44)`
+  (y 648..692, clear of the board `(110, 150, 480, 480)` and the footer `(30, 710, 640, 60)`)
+  using `TilePalette.ToastBackground` (`#B3243C`). The nine public static readonly
+  `Rectangle` geometry fields are `HudBounds`, `BoardBounds`, `GameOverOverlayBounds`,
+  `ToastBounds`, `ToastTitleBounds`, `ToastDescriptionBounds`, `FooterBounds`,
+  `ScoreBoxBounds` and `BestBoxBounds`.
+- `src/The2048.App/AnimationState.cs` holds the feedback data contract: per-destination
+  `TileMotion` records derived from the pre-move `Board.Grid` snapshot (destination, source,
+  value, merged/spawned flags and the second merge source), eased progress properties
+  (`EasedMoveProgress`, `EasedMergePulseProgress`, `EasedSpawnProgress`,
+  `EasedScorePopProgress`), `ScoreDelta`, `Particle` values with alpha and drift velocity,
+  and the achievement toast queue. `AnimationState` constants are `MoveAnimationMs = 120`,
+  `MergePulseMs = 180`, `SpawnAnimationMs = 120`, `ScorePopMs = 400`,
+  `ParticleLifetimeMs = 400`, `ToastDurationMs = 2500` and `ToastFadeMs = 300`; all
+  interpolation uses `AnimationState.EaseOutCubic`. `src/The2048.App/InputHandler.cs` maps
+  keys to commands.
+- `src/The2048.App/TilePalette.cs` is the single source of colors: `TextInk` (`#241F1B`)
+  for tile numerals 8..2048, `TextDark` (`#776E65`) for 2 and 4, `TextLight` (`#F9F6F2`)
+  for fallback values and mirrored by `HudText` for HUD and toast text, and
+  `ToastBackground` (`#B3243C`) for the achievement toast. `Accent` (`#E94560`) remains
+  only for the merge outline and merge particles; `AccentAlt` (`#F2B179`) is the score-delta
+  pop color. `ForTileText` reaches at least 3:1 WCAG contrast for every documented tile
+  value 2..2048 and the toast reaches 6.03:1 with `HudText` (measured by
+  `TilePaletteContrastTests`).
+
+**Global UI-thread error handling:** `src/The2048.App/GlobalExceptionHandler.cs` installs
+`Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException)`, subscribes
+`Application.ThreadException` and `AppDomain.CurrentDomain.UnhandledException`, and reports
+the first exception exactly once as `[error] Unexpected fatal error: <message>` on stderr
+(stack trace only when `THE2048_DEBUG` equals exactly `"1"`) before requesting exit code
+`2`. Because `ThreadExceptionDialog` is disabled, no modal WinForms dialog can appear, and
+the process never keeps running after a UI-thread exception. `src/The2048.App/Program.cs`
+installs the handler before creating the window; GUI initialization failures keep exit code
+`1` with `[error] Failed to initialize the GUI: <message>`, while exceptions escaping
+`Application.Run` are reported by the handler and exit with code `2`.
 
 **Windows-only disclosure:** WinForms is a Windows-only UI framework. The WinForms GUI
 **cannot run natively on macOS or Linux**. The Core library (`The2048.Core`) is
@@ -148,13 +189,14 @@ changed for this workaround. On a host whose NuGet sources are reachable, no ove
 is needed.
 
 Observed with `RestoreSources=https://api.nuget.org/v3/index.json` (exit code **0**,
-`process_results_id: dotnet-a1a8d8`):
+`process_results_id: dotnet-d3a322`), complete stdout:
 
 ```text
   Determining projects to restore...
-  Restored C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj (in 73 ms).
-  Restored C:\Runs\actual-2048-subq\src\The2048.Core\The2048.Core.csproj (in 70 ms).
-  Restored C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\The2048.Core.Tests.csproj (in 387 ms).
+  Restored C:\Runs\actual-2048-subq\src\The2048.Core\The2048.Core.csproj (in 66 ms).
+  Restored C:\Runs\actual-2048-subq\src\The2048.App\The2048.App.csproj (in 70 ms).
+  Restored C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\The2048.Core.Tests.csproj (in 152 ms).
+  Restored C:\Runs\actual-2048-subq	ests\The2048.App.Tests\The2048.App.Tests.csproj (in 152 ms).
 ```
 
 ## Build and validation
@@ -165,20 +207,21 @@ Release build:
 dotnet build The2048.sln --configuration Release
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-418877`), complete stdout:
+Observed (exit code **0**, `process_results_id: dotnet-6dc9a4`), complete stdout:
 
 ```text
   Determining projects to restore...
   All projects are up-to-date for restore.
   The2048.Core -> C:\Runs\actual-2048-subq\src\The2048.Core\bin\Release\net10.0\The2048.Core.dll
   The2048.App -> C:\Runs\actual-2048-subq\src\The2048.App\bin\Release\net10.0-windows\The2048.App.dll
-  The2048.Core.Tests -> C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll
+  The2048.App.Tests -> C:\Runs\actual-2048-subq	ests\The2048.App.Tests\bin\Release\net10.0-windows\The2048.App.Tests.dll
+  The2048.Core.Tests -> C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll
 
 Build succeeded.
     0 Warning(s)
     0 Error(s)
 
-Time Elapsed 00:00:00.99
+Time Elapsed 00:00:01.05
 ```
 
 Default (Debug) build:
@@ -187,17 +230,18 @@ Default (Debug) build:
 dotnet build
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-6ee67c`). The run compiles all
-three projects, prints `Build succeeded.`, reports 20 warnings — all in test files
-(`HistoryUndoTests.cs` CS8629 ×6, `AchievementsTests.cs` xUnit2013 ×12,
-`ScorePersistenceTests.cs` xUnit2009 ×2; the accepted TD-006 baseline) — and 0 errors.
-The last lines of the output, verbatim:
+Observed (exit code **0**, `process_results_id: dotnet-c695e8`). The run compiles all
+four projects, prints `Build succeeded.`, reports 23 warnings — 2 `NU1900` warnings from
+this host's unreachable user-level NuGet feed (`The2048.Core.Tests.csproj` and
+`The2048.App.Tests.csproj`) and 21 `xUnit2013` warnings in `The2048.App.Tests`
+(`GameWindowTests.cs` ×2, `GlobalExceptionHandlerTests.cs` ×4, `AnimationStateTests.cs`
+×15) — and 0 errors. The last lines of the output, verbatim:
 
 ```text
-    20 Warning(s)
+    23 Warning(s)
     0 Error(s)
 
-Time Elapsed 00:00:03.45
+Time Elapsed 00:00:03.21
 ```
 
 ## Test and coverage
@@ -208,17 +252,28 @@ Default-verbosity test run:
 dotnet test The2048.sln --configuration Release
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-2478f7`), complete stdout:
+The solution run executes both test assemblies: `The2048.Core.Tests` (287 tests, unchanged)
+and `The2048.App.Tests` (87 tests), 374 tests in total.
+
+Observed (exit code **0**, `process_results_id: dotnet-c6be16`), complete stdout:
 
 ```text
   Determining projects to restore...
-  All projects are up-to-date for restore.
+  Restored C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\The2048.Core.Tests.csproj (in 228 ms).
+  Restored C:\Runs\actual-2048-subq	ests\The2048.App.Tests\The2048.App.Tests.csproj (in 228 ms).
+  2 of 4 projects are up-to-date for restore.
   The2048.Core -> C:\Runs\actual-2048-subq\src\The2048.Core\bin\Release\net10.0\The2048.Core.dll
-  The2048.Core.Tests -> C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll
-Test run for C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+  The2048.App -> C:\Runs\actual-2048-subq\src\The2048.App\bin\Release\net10.0-windows\The2048.App.dll
+  The2048.Core.Tests -> C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll
+Test run for C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+  The2048.App.Tests -> C:\Runs\actual-2048-subq	ests\The2048.App.Tests\bin\Release\net10.0-windows\The2048.App.Tests.dll
+Test run for C:\Runs\actual-2048-subq	ests\The2048.App.Tests\bin\Release\net10.0-windows\The2048.App.Tests.dll (.NETCoreApp,Version=v10.0)
 A total of 1 test files matched the specified pattern.
 
-Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287, Duration: 247 ms - The2048.Core.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287, Duration: 130 ms - The2048.Core.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:    87, Skipped:     0, Total:    87, Duration: 176 ms - The2048.App.Tests.dll (net10.0)
 ```
 
 Normal-verbosity test run:
@@ -227,30 +282,39 @@ Normal-verbosity test run:
 dotnet test The2048.sln --configuration Release --verbosity normal
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-6124a5`). The run prints one
-`Passed ...` line per test; the verbatim summary block at the end is:
+Observed (exit code **0**, `process_results_id: dotnet-40e2e5`). The run prints one
+`Passed ...` line per test for each of the two test assemblies; the verbatim summary
+blocks are:
 
 ```text
 Test Run Successful.
 Total tests: 287
      Passed: 287
- Total time: 1.9710 Seconds
-     2>Done Building Project "C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\The2048.Core.Tests.csproj" (VSTest target(s)).
+ Total time: 1.1947 Seconds
+```
+
+```text
+Test Run Successful.
+Total tests: 87
+     Passed: 87
+ Total time: 1.1556 Seconds
+     5>Done Building Project "C:\Runs\actual-2048-subq	ests\The2048.App.Tests\The2048.App.Tests.csproj" (VSTest target(s)).
      1>Done Building Project "C:\Runs\actual-2048-subq\The2048.sln" (VSTest target(s)).
 
 Build succeeded.
     0 Warning(s)
     0 Error(s)
 
-Time Elapsed 00:00:04.61
+Time Elapsed 00:00:02.70
 ```
 
 **SDK 10.0.204 `--verbosity normal` logger finding (`RF-60e34b06e68e90467541`):** with
 `--verbosity normal`, the SDK 10.0.204 VSTest console logger prints
-`Test Run Successful.` / `Total tests: 287` / `Passed: 287` and does **not** print the
-literal token `Failed: 0`. This is a logger formatting difference, not a failure: the
-exit code is 0 and 287 of 287 tests passed. The default verbosity prints the
-`Failed:     0` form shown above. Verification therefore always reads the exit code and
+`Test Run Successful.` / `Total tests: 287` / `Passed: 287` for `The2048.Core.Tests` and
+`Test Run Successful.` / `Total tests: 87` / `Passed: 87` for `The2048.App.Tests` and
+does **not** print the literal token `Failed: 0`. This is a logger formatting difference,
+not a failure: the exit code is 0 and 374 of 374 tests passed. The default verbosity prints
+the `Failed:     0` form shown above. Verification therefore always reads the exit code and
 the counts, never the literal token alone.
 
 Coverage run:
@@ -259,31 +323,43 @@ Coverage run:
 dotnet test The2048.sln --collect "XPlat Code Coverage" --results-directory reports/coverage
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-9b134f`), complete stdout:
+Observed (exit code **0**, `process_results_id: dotnet-1b4a54`), complete stdout:
 
 ```text
   Determining projects to restore...
   All projects are up-to-date for restore.
   The2048.Core -> C:\Runs\actual-2048-subq\src\The2048.Core\bin\Debug\net10.0\The2048.Core.dll
-  The2048.Core.Tests -> C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\bin\Debug\net10.0\The2048.Core.Tests.dll
-Test run for C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\bin\Debug\net10.0\The2048.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+  The2048.App -> C:\Runs\actual-2048-subq\src\The2048.App\bin\Debug\net10.0-windows\The2048.App.dll
+  The2048.Core.Tests -> C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\bin\Debug\net10.0\The2048.Core.Tests.dll
+Test run for C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\bin\Debug\net10.0\The2048.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+  The2048.App.Tests -> C:\Runs\actual-2048-subq	ests\The2048.App.Tests\bin\Debug\net10.0-windows\The2048.App.Tests.dll
+Test run for C:\Runs\actual-2048-subq	ests\The2048.App.Tests\bin\Debug\net10.0-windows\The2048.App.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
 A total of 1 test files matched the specified pattern.
 
-Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287, Duration: 138 ms - The2048.Core.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:   287, Skipped:     0, Total:   287, Duration: 147 ms - The2048.Core.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:    87, Skipped:     0, Total:    87, Duration: 241 ms - The2048.App.Tests.dll (net10.0)
 
 Attachments:
-  C:\Runs\actual-2048-subq\reports\coverage\0aee03d0-5211-42e7-a3fa-da8d8548fcc6\coverage.cobertura.xml
+  C:\Runs\actual-2048-subq\reports\coverage\981d35d3-bb67-4ac9-95e9-89900e36094a\coverage.cobertura.xml
+  C:\Runs\actual-2048-subq\reports\coverage\dd134f70-da49-403e-a917-c46f95f2df14\coverage.cobertura.xml
 ```
 
-The generated Cobertura report
-`reports/coverage/0aee03d0-5211-42e7-a3fa-da8d8548fcc6/coverage.cobertura.xml` contains:
+The generated Cobertura report for `The2048.Core.Tests`,
+`reports/coverage/981d35d3-bb67-4ac9-95e9-89900e36094a/coverage.cobertura.xml`, contains:
 
 - Root `<coverage>`: `line-rate="1" branch-rate="1" lines-covered="795" lines-valid="795" branches-covered="209" branches-valid="209"`
 - `<package name="The2048.Core" line-rate="1" branch-rate="1" complexity="301">`
 
 So `The2048.Core` coverage is **100% line and 100% branch** (795/795 lines,
-209/209 branches). The Release CI coverage run (`dotnet-36d1ce`, report
-`reports/coverage/7a65421b-8ec3-4247-8044-846524dbdd6b/coverage.cobertura.xml`) also
+209/209 branches). The second report,
+`reports/coverage/dd134f70-da49-403e-a917-c46f95f2df14/coverage.cobertura.xml`, is produced
+by `The2048.App.Tests`: it measures `The2048.App` at `line-rate="0.8242"` and
+`branch-rate="0.7613"` and also contains a partial `The2048.Core` subset
+(`line-rate="0.6377"`, `branch-rate="0.6315"`) exercised by the App tests; no App coverage
+target is declared. The Release CI coverage run (`dotnet-e65f5c`, Core report
+`reports/coverage/13fcb650-224c-46f7-a36f-64194ddd5eba/coverage.cobertura.xml`) also
 measured `line-rate="1" branch-rate="1"` (535/535 instrumented lines and 209/209
 branches in Release codegen). `reports/` is gitignored (`.gitignore` line 24), so the
 report directory path is generated fresh on each run.
@@ -306,13 +382,16 @@ Start the development application from the repository root:
 dotnet run --project src/The2048.App/The2048.App.csproj
 ```
 
-Observed on the Windows 11 host (exit code **0**, `process_results_id: dotnet-6387eb`):
-the WinForms window `win_000014` opened, `window_management(action="get_info")` reported
-title `Favur 2048` with outer bounds `722x856` and client bounds `700x800`, and the
-screenshot `obs_000045` (`tmp/task3/dotnet-run-launch.png`) showed the 4x4 board, HUD
-(`Score`, `Best`, `Streak Fever` / `Streak 0/3, score x1`) and footer. Pressing
-`Escape` with `window_control` closed the window; the process exited with code 0 and
-empty stdout/stderr.
+Observed on the Windows 11 host in this remediation (`process_results_id: dotnet-7186c3`,
+exit code **0**): the WinForms window `win_000026` opened with title `Favur 2048` and
+client area `700x800` (`CaptureTool find`, `process_results_id: capturetool-a2f3ec`:
+`FOUND hwnd=0x2A123CA title="Favur 2048" client=700x800 pid=154616 process=The2048.App visible=True`),
+and the captures in `visual-proof/` showed the 4x4 board, HUD (`Score`, `Best`,
+`Streak Fever` / `Streak 0/3, score x1`) and footer. Pressing `Escape` with
+`window_control` closed the window; the process exited with code 0 and empty stdout/stderr.
+A second launch with `THE2048_SEED=780` (`process_results_id: dotnet-ff377e`, window
+`win_000027`) reproduced the full key-sequence run ending in game over and also exited
+with code 0 and empty stdout/stderr after `window_control(action="press", key="Escape")`.
 
 Run the published executable instead (after the win-x64 publish in "Standalone
 packaging"):
@@ -343,8 +422,11 @@ it, and the process exited with code 0 and empty stdout/stderr.
 
 Process exit codes: `0` normal close, `1` GUI initialization failure
 (`[error] Failed to initialize the GUI: <message>` on stderr), `2` unexpected fatal
-error (`[error] Unexpected fatal error: <message>` on stderr). High scores persist in
-`%LOCALAPPDATA%\the2048\highscore.txt`.
+error (`[error] Unexpected fatal error: <message>` on stderr), including exceptions
+escaping the WinForms message loop (`Application.Run`), which are reported by the
+installed `GlobalExceptionHandler`, show no modal dialog and end the process. The full
+exception text and stack trace are written only when `THE2048_DEBUG` equals exactly
+`"1"`. High scores persist in `%LOCALAPPDATA%	he2048\highscore.txt`.
 
 ## Controls
 
@@ -410,31 +492,36 @@ The GitHub Actions workflow is `.github/workflows/ci.yml`:
 No step sets `continue-on-error` or masks exit codes, so a build error or test failure
 fails the workflow through the default exit-code behavior.
 
-The local equivalents of the CI commands were executed in this workspace, one at a
-time. The restore step is the one in "Setup" (`dotnet-a1a8d8`, exit 0). The Release
-build step:
+The workflow file is unchanged; its solution-wide commands now run both test assemblies
+(`The2048.Core.Tests` and `The2048.App.Tests`) because `The2048.App.Tests` is joined to
+`The2048.sln`. The local equivalents of the CI commands were executed in this workspace,
+one at a time. The restore step is the one in "Setup" (`dotnet-d3a322`, exit 0). The
+Release build step:
 
 ```powershell
 dotnet build The2048.sln --no-restore --configuration Release
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-4989b7`), complete stdout
-(the `NU1900` warning comes from this host's unreachable user-level NuGet feed
+Observed (exit code **0**, `process_results_id: dotnet-a262eb`), complete stdout
+(the `NU1900` warnings come from this host's unreachable user-level NuGet feed
 `https://nuget.maplarge.net/v3/index.json` during the vulnerability-data lookup):
 
 ```text
+C:\Runs\actual-2048-subq	ests\The2048.App.Tests\The2048.App.Tests.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://nuget.maplarge.net/v3/index.json.
   The2048.Core -> C:\Runs\actual-2048-subq\src\The2048.Core\bin\Release\net10.0\The2048.Core.dll
-C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\The2048.Core.Tests.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://nuget.maplarge.net/v3/index.json.
   The2048.App -> C:\Runs\actual-2048-subq\src\The2048.App\bin\Release\net10.0-windows\The2048.App.dll
-  The2048.Core.Tests -> C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll
+C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\The2048.Core.Tests.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://nuget.maplarge.net/v3/index.json.
+  The2048.App.Tests -> C:\Runs\actual-2048-subq	ests\The2048.App.Tests\bin\Release\net10.0-windows\The2048.App.Tests.dll
+  The2048.Core.Tests -> C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\bin\Release\net10.0\The2048.Core.Tests.dll
 
 Build succeeded.
 
-C:\Runs\actual-2048-subq\tests\The2048.Core.Tests\The2048.Core.Tests.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://nuget.maplarge.net/v3/index.json.
-    1 Warning(s)
+C:\Runs\actual-2048-subq	ests\The2048.App.Tests\The2048.App.Tests.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://nuget.maplarge.net/v3/index.json.
+C:\Runs\actual-2048-subq	ests\The2048.Core.Tests\The2048.Core.Tests.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://nuget.maplarge.net/v3/index.json.
+    2 Warning(s)
     0 Error(s)
 
-Time Elapsed 00:00:00.77
+Time Elapsed 00:00:00.68
 ```
 
 The Release test-with-coverage step:
@@ -443,24 +530,33 @@ The Release test-with-coverage step:
 dotnet test The2048.sln --no-build --configuration Release --verbosity normal --collect "XPlat Code Coverage" --results-directory reports/coverage
 ```
 
-Observed (exit code **0**, `process_results_id: dotnet-36d1ce`). The run prints one
-`Passed ...` line per test; the verbatim summary block at the end is:
+Observed (exit code **0**, `process_results_id: dotnet-e65f5c`). The run prints one
+`Passed ...` line per test for each of the two test assemblies; the verbatim summary
+blocks and trailing output are:
 
 ```text
 Test Run Successful.
 Total tests: 287
      Passed: 287
- Total time: 1.5505 Seconds
+ Total time: 1.6333 Seconds
+```
+
+```text
+Test Run Successful.
+Total tests: 87
+     Passed: 87
+ Total time: 1.6834 Seconds
      1>Done Building Project "C:\Runs\actual-2048-subq\The2048.sln" (VSTest target(s)).
 
 Build succeeded.
     0 Warning(s)
     0 Error(s)
 
-Time Elapsed 00:00:02.00
+Time Elapsed 00:00:02.32
 
 Attachments:
-  C:\Runs\actual-2048-subq\reports\coverage\7a65421b-8ec3-4247-8044-846524dbdd6b\coverage.cobertura.xml
+  C:\Runs\actual-2048-subq\reports\coverage\f1c70714-c7b7-41a5-a2a4-8dc2ef7ec1b7\coverage.cobertura.xml
+  C:\Runs\actual-2048-subq\reports\coverage\13fcb650-224c-46f7-a36f-64194ddd5eba\coverage.cobertura.xml
 ```
 
 **Limitation:** the remote GitHub Actions run cannot be observed from this workspace.

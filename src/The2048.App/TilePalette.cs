@@ -4,12 +4,15 @@ namespace The2048.App;
 
 /// <summary>
 /// Single source of the programmatic 2048 color palette: board chrome, per-value tile backgrounds,
-/// tile text colors, accent colors and the game-over overlay dim.
+/// tile text colors, accent colors, the achievement toast background and the game-over overlay dim.
 /// </summary>
 /// <remarks>
 /// The class is stateless: every member is an immutable <see cref="Color"/> value or a pure lookup.
 /// All opaque colors carry an alpha of <c>0xFF</c>; <see cref="OverlayDim"/> is the only translucent color
 /// (<c>#B0000000</c>, alpha <c>0xB0</c> black) so the board remains visible behind the game-over overlay.
+/// Tile numerals use <see cref="TextDark"/> for 2 and 4, <see cref="TextInk"/> for 8 through 2048 and
+/// <see cref="TextLight"/> for fallback values; the toast uses <see cref="ToastBackground"/> with
+/// <see cref="HudText"/>.
 /// </remarks>
 public static class TilePalette
 {
@@ -64,11 +67,26 @@ public static class TilePalette
     /// <summary>Dark tile text color (<c>#776E65</c>) used on the 2 and 4 tiles.</summary>
     public static readonly Color TextDark = Color.FromArgb(0xFF, 0x77, 0x6E, 0x65);
 
-    /// <summary>Light tile text color (<c>#F9F6F2</c>) used on tiles of value 8 and above, and for unknown values.</summary>
+    /// <summary>
+    /// Dark ink tile text color (<c>#241F1B</c>) used on the 8, 16, 32, 64, 128, 256, 512, 1024 and
+    /// 2048 tiles so every numeral reaches at least 3:1 WCAG 2.x contrast against its tile fill.
+    /// </summary>
+    public static readonly Color TextInk = Color.FromArgb(0xFF, 0x24, 0x1F, 0x1B);
+
+    /// <summary>
+    /// Light text color (<c>#F9F6F2</c>) retained for unknown and fallback tile values (and mirrored by
+    /// <see cref="HudText"/> for HUD and toast text).
+    /// </summary>
     public static readonly Color TextLight = Color.FromArgb(0xFF, 0xF9, 0xF6, 0xF2);
 
-    /// <summary>Primary accent color for highlights and the achievement toast (<c>#E94560</c>).</summary>
+    /// <summary>Primary accent color for the merge outline and merge particles (<c>#E94560</c>).</summary>
     public static readonly Color Accent = Color.FromArgb(0xFF, 0xE9, 0x45, 0x60);
+
+    /// <summary>
+    /// Achievement toast banner background (<c>#B3243C</c>), chosen so the <see cref="HudText"/>
+    /// toast text reaches at least 4.5:1 WCAG contrast.
+    /// </summary>
+    public static readonly Color ToastBackground = Color.FromArgb(0xFF, 0xB3, 0x24, 0x3C);
 
     /// <summary>Secondary accent color (<c>#F2B179</c>).</summary>
     public static readonly Color AccentAlt = Color.FromArgb(0xFF, 0xF2, 0xB1, 0x79);
@@ -114,8 +132,10 @@ public static class TilePalette
     /// </summary>
     /// <param name="value">The tile value.</param>
     /// <returns>
-    /// <see cref="TextDark"/> (<c>#776E65</c>) for 2 and 4; <see cref="TextLight"/> (<c>#F9F6F2</c>) for 8 and
-    /// above and for every unknown value (0, negatives, values above 2048 or unlisted values). Never throws.
+    /// <see cref="TextDark"/> (<c>#776E65</c>) for 2 and 4; <see cref="TextInk"/> (<c>#241F1B</c>) for 8,
+    /// 16, 32, 64, 128, 256, 512, 1024 and 2048; <see cref="TextLight"/> (<c>#F9F6F2</c>) for every
+    /// unknown value (0, negatives, values above 2048 or unlisted values), which pairs with
+    /// <see cref="TileFallback"/>. Never throws.
     /// </returns>
     public static Color ForTileText(int value)
     {
@@ -123,6 +143,15 @@ public static class TilePalette
         {
             2 => TextDark,
             4 => TextDark,
+            8 => TextInk,
+            16 => TextInk,
+            32 => TextInk,
+            64 => TextInk,
+            128 => TextInk,
+            256 => TextInk,
+            512 => TextInk,
+            1024 => TextInk,
+            2048 => TextInk,
             _ => TextLight,
         };
     }
