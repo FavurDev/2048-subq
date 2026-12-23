@@ -214,7 +214,8 @@ public sealed class GameWindow : Form
 
     /// <summary>
     /// Advances <see cref="AnimationState"/> by the real elapsed milliseconds since the previous
-    /// tick and repaints only while an animation is active.
+    /// tick and repaints while an animation is active and on the tick that ends the last one
+    /// (the animating to rest transition), so the final frame is cleared from the window.
     /// </summary>
     /// <param name="sender">The timer that raised the event.</param>
     /// <param name="e">The event arguments.</param>
@@ -222,9 +223,10 @@ public sealed class GameWindow : Form
     {
         double elapsedMs = _stopwatch.Elapsed.TotalMilliseconds;
         _stopwatch.Restart();
+        bool wasAnimating = _animation.IsAnimating;
         _animation.Update(elapsedMs);
 
-        if (_animation.IsAnimating)
+        if (wasAnimating || _animation.IsAnimating)
         {
             Invalidate();
         }

@@ -14,6 +14,8 @@ namespace The2048.App;
 /// The nine draw stages are drawn in a fixed order: background, HUD, board frame, empty cells, non-zero
 /// tiles with the move/merge transform, merge particles, achievement toast, game-over overlay and footer.
 /// Every GDI+ object created for a frame is disposed before <see cref="Render"/> returns.
+/// All font sizes are device pixels (<see cref="GraphicsUnit.Pixel"/>), matching the fixed device-pixel
+/// layout constants (ADR-009); text does not scale with the monitor DPI.
 /// </remarks>
 public sealed class Renderer
 {
@@ -213,7 +215,7 @@ public sealed class Renderer
             }
         }
 
-        using (var titleFont = new Font(family, TitleFontSize, FontStyle.Bold))
+        using (var titleFont = CreateFont(family, TitleFontSize, FontStyle.Bold))
         using (var titleBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(TitleText, titleFont, titleBrush, (float)HudX, (float)HudY);
@@ -222,13 +224,13 @@ public sealed class Renderer
         DrawStatBox(graphics, family, ScoreBoxX, StatBoxY, ScoreBoxWidth, StatBoxHeight, ScoreLabel, score);
         DrawStatBox(graphics, family, BestBoxX, StatBoxY, BestBoxWidth, StatBoxHeight, BestLabel, best);
 
-        using (var twistFont = new Font(family, TwistNameFontSize, FontStyle.Bold))
+        using (var twistFont = CreateFont(family, TwistNameFontSize, FontStyle.Bold))
         using (var twistBrush = new SolidBrush(TilePalette.AccentAlt))
         {
             graphics.DrawString(displayName, twistFont, twistBrush, (float)HudX, (float)TwistNameY);
         }
 
-        using (var statusFont = new Font(family, TwistStatusFontSize, FontStyle.Regular))
+        using (var statusFont = CreateFont(family, TwistStatusFontSize, FontStyle.Regular))
         using (var statusBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(statusText, statusFont, statusBrush, (float)HudX, (float)TwistStatusY);
@@ -263,14 +265,14 @@ public sealed class Renderer
             graphics.FillPath(boxBrush, boxPath);
         }
 
-        using (var labelFont = new Font(family, HudLabelFontSize, FontStyle.Regular))
+        using (var labelFont = CreateFont(family, HudLabelFontSize, FontStyle.Regular))
         using (var labelBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(label, labelFont, labelBrush, (float)(boxX + StatTextOffsetX), (float)(boxY + StatLabelOffsetY));
         }
 
         string valueText = value.ToString(CultureInfo.InvariantCulture);
-        using (var valueFont = new Font(family, HudValueFontSize, FontStyle.Bold))
+        using (var valueFont = CreateFont(family, HudValueFontSize, FontStyle.Bold))
         using (var valueBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(valueText, valueFont, valueBrush, (float)(boxX + StatTextOffsetX), (float)(boxY + StatValueOffsetY));
@@ -354,7 +356,7 @@ public sealed class Renderer
 
         string text = value.ToString(CultureInfo.InvariantCulture);
         float fontSize = TileFontSize(value);
-        using (var tileFont = new Font(family, fontSize, FontStyle.Bold))
+        using (var tileFont = CreateFont(family, fontSize, FontStyle.Bold))
         using (var textBrush = new SolidBrush(TilePalette.ForTileText(value)))
         using (StringFormat centerFormat = CreateCenteredStringFormat())
         {
@@ -457,7 +459,7 @@ public sealed class Renderer
         }
 
         Color textColor = Color.FromArgb(alpha, TilePalette.HudText.R, TilePalette.HudText.G, TilePalette.HudText.B);
-        using (var titleFont = new Font(family, ToastTitleFontSize, FontStyle.Bold))
+        using (var titleFont = CreateFont(family, ToastTitleFontSize, FontStyle.Bold))
         using (var titleBrush = new SolidBrush(textColor))
         {
             graphics.DrawString(
@@ -467,7 +469,7 @@ public sealed class Renderer
                 new RectangleF(ToastTextX, ToastTitleY, ToastTextWidth, ToastLineHeight));
         }
 
-        using (var descriptionFont = new Font(family, ToastDescriptionFontSize, FontStyle.Regular))
+        using (var descriptionFont = CreateFont(family, ToastDescriptionFontSize, FontStyle.Regular))
         using (var descriptionBrush = new SolidBrush(textColor))
         {
             graphics.DrawString(
@@ -494,7 +496,7 @@ public sealed class Renderer
 
         using StringFormat centerFormat = CreateCenteredStringFormat();
 
-        using (var titleFont = new Font(family, GameOverTitleFontSize, FontStyle.Bold))
+        using (var titleFont = CreateFont(family, GameOverTitleFontSize, FontStyle.Bold))
         using (var titleBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(
@@ -506,7 +508,7 @@ public sealed class Renderer
         }
 
         string finalScoreText = FinalScorePrefix + state.CurrentScore.ToString(CultureInfo.InvariantCulture);
-        using (var scoreFont = new Font(family, FinalScoreFontSize, FontStyle.Bold))
+        using (var scoreFont = CreateFont(family, FinalScoreFontSize, FontStyle.Bold))
         using (var scoreBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(
@@ -517,7 +519,7 @@ public sealed class Renderer
                 centerFormat);
         }
 
-        using (var hintFont = new Font(family, GameOverHintFontSize, FontStyle.Regular))
+        using (var hintFont = CreateFont(family, GameOverHintFontSize, FontStyle.Regular))
         using (var hintBrush = new SolidBrush(TilePalette.HudText))
         {
             graphics.DrawString(
@@ -537,7 +539,7 @@ public sealed class Renderer
     private static void DrawFooter(Graphics graphics, FontFamily family)
     {
         using StringFormat centerFormat = CreateCenteredStringFormat();
-        using var footerFont = new Font(family, FooterFontSize, FontStyle.Regular);
+        using var footerFont = CreateFont(family, FooterFontSize, FontStyle.Regular);
         using var footerBrush = new SolidBrush(TilePalette.HudText);
         graphics.DrawString(
             FooterText,
@@ -595,6 +597,19 @@ public sealed class Renderer
         path.AddArc(x, y + height - diameter, diameter, diameter, 90.0f, 90.0f);
         path.CloseFigure();
         return path;
+    }
+
+    /// <summary>
+    /// Creates a font whose size is interpreted in device pixels, matching the fixed device-pixel layout
+    /// constants. The caller owns and must dispose the returned font.
+    /// </summary>
+    /// <param name="family">The font family.</param>
+    /// <param name="sizeInPixels">The font em size in pixels.</param>
+    /// <param name="style">The font style.</param>
+    /// <returns>A font sized in <see cref="GraphicsUnit.Pixel"/>.</returns>
+    private static Font CreateFont(FontFamily family, float sizeInPixels, FontStyle style)
+    {
+        return new Font(family, sizeInPixels, style, GraphicsUnit.Pixel);
     }
 
     /// <summary>
